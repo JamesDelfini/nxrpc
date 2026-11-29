@@ -1,0 +1,60 @@
+import type { ActivityToggleSettings } from '../../shared/types';
+
+interface ToggleSwitchProps {
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+}
+
+export function ToggleSwitch({ label, checked, onToggle }: ToggleSwitchProps) {
+  return (
+    <div className="vB-toggle-row">
+      <span>{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        className={`switch ${checked ? 'on' : ''}`}
+        onClick={onToggle}
+      >
+        <span className="switch-knob" />
+      </button>
+    </div>
+  );
+}
+
+const ACTIVITY_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: string }> = [
+  { key: 'publishRpc', label: 'Publish to Discord' },
+  { key: 'showSysDescription', label: 'Show sysDescription' },
+  { key: 'showConsoleBadge', label: 'Console Generation Badge' },
+];
+
+interface ActivityToggleListProps {
+  settings: ActivityToggleSettings;
+  includeShowInDock?: boolean;
+  onUpdateSettings: (patch: Partial<ActivityToggleSettings>) => void;
+}
+
+export function ActivityToggleList({
+  settings,
+  includeShowInDock = false,
+  onUpdateSettings,
+}: ActivityToggleListProps) {
+  const items = includeShowInDock
+    ? [...ACTIVITY_TOGGLE_ITEMS, { key: 'showInDock' as const, label: 'Show in Dock' }]
+    : ACTIVITY_TOGGLE_ITEMS;
+
+  return (
+    <div className="vB-toggles">
+      {items.map((item) => (
+        <ToggleSwitch
+          key={item.key}
+          label={item.label}
+          checked={settings[item.key]}
+          onToggle={() => onUpdateSettings({ [item.key]: !settings[item.key] })}
+        />
+      ))}
+    </div>
+  );
+}

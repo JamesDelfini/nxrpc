@@ -1,0 +1,26 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { IPC_CHANNELS, type NxrpcApi } from './shared/ipc';
+import type { ActivityToggleSettings, AppShellState, PreviewMode } from './shared/types';
+
+const nxrpcApi: NxrpcApi = {
+  getShellState: () => ipcRenderer.invoke(IPC_CHANNELS.GET_SHELL_STATE) as Promise<AppShellState>,
+  updateSettings: (patch: Partial<ActivityToggleSettings>) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPDATE_SETTINGS, patch) as Promise<AppShellState>,
+  pollNow: () => ipcRenderer.invoke(IPC_CHANNELS.POLL_NOW) as Promise<AppShellState>,
+  setPreviewStubMode: (mode: PreviewMode) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_PREVIEW_STUB_MODE, mode) as Promise<AppShellState>,
+  openFullWindow: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_FULL_WINDOW) as Promise<void>,
+  hidePopover: () => ipcRenderer.invoke(IPC_CHANNELS.HIDE_POPOVER) as Promise<void>,
+  quit: () => ipcRenderer.invoke(IPC_CHANNELS.QUIT_APP) as Promise<void>,
+  subscribe: (listener: (state: AppShellState) => void) => {
+    const handler = (_event: IpcRendererEvent, nextState: AppShellState) => {
+      listener(nextState);
+    };
+    ipcRenderer.on(IPC_CHANNELS.SHELL_STATE_CHANGED, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.SHELL_STATE_CHANGED, handler);
+    };
+  },
+};
+
+contextBridge.exposeInMainWorld('nxrpc', nxrpcApi);
