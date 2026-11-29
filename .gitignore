@@ -1,0 +1,7 @@
+temp/
+.scratch/
+node_modules/
+out/
+.vite/
+dist/
+coverage/
