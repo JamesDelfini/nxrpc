@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
+import { FriendAvatar } from './components/FriendAvatar';
 import { ActivityToggleList } from './components/ToggleSwitch';
-import { getPreviewPresentation } from './utils/format';
+import { formatSanitizedFriendStatus, getPreviewPresentation } from './utils/format';
 
 interface PopoverViewProps {
   shellState: AppShellState;
@@ -23,7 +24,7 @@ export function PopoverView({
   onHidePopover,
   onQuit,
 }: PopoverViewProps) {
-  const { preview, settings, auth } = shellState;
+  const { preview, settings, auth, target } = shellState;
   const presentation = getPreviewPresentation(preview);
   const authBannerText =
     auth.status === 'reauth_required'
@@ -34,7 +35,11 @@ export function PopoverView({
           ? 'Keychain encryption unavailable'
           : auth.status === 'unauthenticated' || auth.status === 'signing_in'
             ? 'Watcher Account setup required'
-            : null;
+            : target.notFoundOnFriendList
+              ? 'Target Profile not found · Choose in Full Window'
+              : !target.selectedNsaId
+                ? 'Select Target Profile · Choose in Full Window'
+                : null;
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -79,6 +84,18 @@ export function PopoverView({
           </button>
         </div>
       </div>
+
+      {auth.status === 'authenticated' && target.profile ? (
+        <div className="vB-target-strip" data-testid="popover-target-profile">
+          <div className="vB-target-identity">
+            <FriendAvatar name={target.profile.name} imageUri={target.profile.imageUri} size="sm" />
+            <span className="vB-target-name">{target.profile.name}</span>
+          </div>
+          <span className="vB-target-status">
+            {formatSanitizedFriendStatus(target.profile, { includeGameName: false })}
+          </span>
+        </div>
+      ) : null}
 
       <DiscordActivityCard preview={preview} settings={settings} nowMs={nowMs} />
 

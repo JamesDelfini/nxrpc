@@ -1,4 +1,27 @@
-import type { PresencePreviewState } from '../../shared/types';
+import type { PresencePreviewState, SanitizedFriendEntry } from '../../shared/types';
+
+/** Formats a sanitized friend's online presence without exposing playtime metadata. */
+export function formatSanitizedFriendStatus(
+  friend: SanitizedFriendEntry,
+  options: { includeGameName?: boolean } = {},
+): string {
+  const { includeGameName = true } = options;
+  const { state, game, platform } = friend.presence;
+  if (state === 'PLAYING' && game) {
+    const base = includeGameName ? `Playing ${game.name}` : 'Playing';
+    return platform ? `${base} · ${platform}` : base;
+  }
+  switch (state) {
+    case 'ONLINE':
+      return platform ? `Online · ${platform}` : 'Online';
+    case 'INACTIVE':
+      return 'Inactive';
+    case 'OFFLINE':
+      return 'Offline';
+    default:
+      return 'Online';
+  }
+}
 
 export function formatDuration(totalSec: number): string {
   const safeSec = Math.max(0, Math.floor(totalSec));

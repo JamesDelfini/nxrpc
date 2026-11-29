@@ -4,6 +4,7 @@ import type {
   PresencePreviewState,
   PreviewMode,
 } from '../shared/types';
+import type { DiscordActivityInput } from './discordTransport';
 
 export interface SanitizedBasePresence {
   baseMode: Exclude<PreviewMode, 'paused'>;
@@ -79,11 +80,42 @@ export function sanitizeRawPresence(
   };
 }
 
-function resolveLargeImage(imageUri: string | null, platform: ConsolePlatform | null): string {
+export function resolveLargeImage(imageUri: string | null, platform: ConsolePlatform | null): string {
   if (imageUri && imageUri.startsWith('https://') && imageUri.length <= 256) {
     return imageUri;
   }
   return platform === 'Switch 2' ? 'switch2_default' : 'switch_default';
+}
+
+/** Builds a sanitized Discord IPC activity input object from sanitized presence and user toggles. */
+export function buildDiscordActivityInput(
+  base: SanitizedBasePresence,
+  settings: ActivityToggleSettings,
+): DiscordActivityInput | null {
+  if (!settings.publishRpc || base.baseMode === 'idle' || !base.gameName) {
+    return null;
+  }
+
+  const activity: DiscordActivityInput = {
+    details: base.gameName,
+    largeImageKey: resolveLargeImage(base.imageUri, base.platform),
+    largeImageText: base.gameName,
+  };
+
+  if (settings.showSysDescription && base.sysDescription) {
+    activity.state = base.sysDescription;
+  }
+
+  if (settings.showConsoleBadge && base.platform) {
+    activity.smallImageKey = base.platform === 'Switch 2' ? 'badge_switch_2' : 'badge_switch';
+    activity.smallImageText = `Nintendo ${base.platform}`;
+  }
+
+  if (base.startedAtEpochMs != null) {
+    activity.startTimestampSec = Math.floor(base.startedAtEpochMs / 1000);
+  }
+
+  return activity;
 }
 
 export function buildOutgoingDiscordPayload(
@@ -91,35 +123,35 @@ export function buildOutgoingDiscordPayload(
   base: SanitizedBasePresence,
   settings: ActivityToggleSettings,
 ): Record<string, unknown> | null {
-  if (!settings.publishRpc || mode === 'paused' || mode === 'idle' || !base.gameName) {
+  if (mode === 'paused' || mode === 'idle') {
+    return null;
+  }
+  const activity = buildDiscordActivityInput(base, settings);
+  if (!activity) {
     return null;
   }
 
   const payload: Record<string, unknown> = {
-    details: base.gameName,
-    large_image: resolveLargeImage(base.imageUri, base.platform),
-    large_text: base.gameName,
+    details: activity.details,
+    large_image: activity.largeImageKey,
+    large_text: activity.largeImageText,
     status_display_type: 'Details',
   };
 
-  if (settings.showSysDescription && base.sysDescription) {
-    payload.state = base.sysDescription;
+  if (activity.state) {
+    payload.state = activity.state;
   }
 
-  if (settings.showConsoleBadge && base.platform) {
-    payload.small_image = base.platform === 'Switch 2' ? 'badge_switch_2' : 'badge_switch';
-    payload.small_text = `Nintendo ${base.platform}`;
+  if (activity.smallImageKey && activity.smallImageText) {
+    payload.small_image = activity.smallImageKey;
+    payload.small_text = activity.smallImageText;
   }
 
-  if (base.startedAtEpochMs != null) {
-    payload.timestamps = { start: Math.floor(base.startedAtEpochMs / 1000) };
+  if (activity.startTimestampSec != null) {
+    payload.timestamps = { start: activity.startTimestampSec };
   }
 
-  if (mode === 'discord_offline') {
-    return { queuedForDiscordReconnect: payload };
-  }
-
-  return payload;
+  return mode === 'discord_offline' ? { queuedForDiscordReconnect: payload } : payload;
 }
 
 export function toPresencePreviewState(

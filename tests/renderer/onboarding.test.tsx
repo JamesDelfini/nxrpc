@@ -39,6 +39,18 @@ function makeAuthShellState(
       reauthPrompt: null,
       ...authOverrides,
     },
+    target: {
+      selectedNsaId: null,
+      profile: null,
+      snapshot: null,
+      notFoundOnFriendList: false,
+    },
+    friends: {
+      status: 'idle',
+      items: [],
+      lastFetchedAtMs: null,
+      errorMessage: null,
+    },
     fProviderCustomUrl: null,
     popoverVisible: false,
     fullWindowVisible: true,
@@ -118,6 +130,8 @@ function installOnboardingBridge(initialState: AppShellState) {
       });
       return state;
     }),
+    refreshFriendList: vi.fn(async () => state),
+    selectTargetProfile: vi.fn(async () => state),
     openFullWindow: vi.fn(async () => {}),
     hidePopover: vi.fn(async () => {}),
     quit: vi.fn(async () => {}),

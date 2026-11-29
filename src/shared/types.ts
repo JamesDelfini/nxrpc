@@ -2,6 +2,58 @@ export type PreviewMode = 'live' | 'grace' | 'discord_offline' | 'paused' | 'idl
 
 export type ConsolePlatform = 'Switch' | 'Switch 2';
 
+export type OnlinePresenceState = 'PLAYING' | 'ONLINE' | 'INACTIVE' | 'OFFLINE';
+
+export interface SanitizedFriendGame {
+  name: string;
+  imageUri: string | null;
+  shopUri: string | null;
+  sysDescription: string | null;
+}
+
+export interface SanitizedFriendPresence {
+  state: OnlinePresenceState;
+  updatedAt: number | null;
+  logoutAt: number | null;
+  platform: ConsolePlatform | null;
+  game: SanitizedFriendGame | null;
+}
+
+export interface SanitizedFriendEntry {
+  nsaId: string;
+  name: string;
+  imageUri: string | null;
+  presence: SanitizedFriendPresence;
+}
+
+export interface PresenceSnapshot {
+  targetNsaId: string;
+  targetName: string;
+  targetImageUri: string | null;
+  state: OnlinePresenceState;
+  platform: ConsolePlatform | null;
+  game: SanitizedFriendGame | null;
+  updatedAt: number | null;
+  logoutAt: number | null;
+  syncedAtMs: number;
+}
+
+export interface TargetProfileState {
+  selectedNsaId: string | null;
+  profile: SanitizedFriendEntry | null;
+  snapshot: PresenceSnapshot | null;
+  notFoundOnFriendList: boolean;
+}
+
+export type FriendListStatus = 'idle' | 'loading' | 'loaded' | 'error';
+
+export interface FriendPickerState {
+  status: FriendListStatus;
+  items: SanitizedFriendEntry[];
+  lastFetchedAtMs: number | null;
+  errorMessage: string | null;
+}
+
 export interface ActivityToggleSettings {
   publishRpc: boolean;
   showSysDescription: boolean;
@@ -54,6 +106,8 @@ export interface AppShellState {
   preview: PresencePreviewState;
   settings: ActivityToggleSettings;
   auth: AuthSessionState;
+  target: TargetProfileState;
+  friends: FriendPickerState;
   fProviderCustomUrl: string | null;
   popoverVisible: boolean;
   fullWindowVisible: boolean;

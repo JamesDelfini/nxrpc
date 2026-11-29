@@ -22,6 +22,7 @@ export interface AuthControllerDeps {
   discordTransport: DiscordTransport;
   fetchFn: typeof globalThis.fetch;
   onStateChanged: () => void;
+  onAuthenticated?: () => Promise<void> | void;
   onSignedOut: () => void;
 }
 
@@ -30,9 +31,17 @@ export interface AuthSnapshot {
   fProviderCustomUrl: string | null;
 }
 
+export interface CoralCredential {
+  coralAccessToken: string;
+  coralTokenExpiresAtMs: number | null;
+  nsoVersion: string | null;
+}
+
 export interface AuthController {
   init: () => Promise<void>;
   getSnapshot: () => AuthSnapshot;
+  getCoralCredential: () => CoralCredential | null;
+  refreshCoralSession: () => Promise<boolean>;
   startOAuthWindow: () => Promise<void>;
   openOAuthSystemBrowser: () => Promise<void>;
   submitOAuthRedirectUrl: (redirectUrl: string) => Promise<void>;
@@ -93,7 +102,10 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     return false;
   };
 
-  const applyCoralAuthentication = async (sessionToken: string): Promise<void> => {
+  const applyCoralAuthentication = async (
+    sessionToken: string,
+    notifyAuthenticated = true,
+  ): Promise<void> => {
     try {
       const nextSecrets = await authenticateCoralSession(
         deps.fetchFn,
@@ -112,12 +124,16 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
         errorMessage: null,
         reauthPrompt: null,
       };
+      if (notifyAuthenticated) {
+        await deps.onAuthenticated?.();
+      }
       deps.onStateChanged();
     } catch (error) {
       if (error instanceof NintendoAuthError && error.kind === 'invalid_grant') {
         authSecrets = null;
         await deps.vault.clear();
         await clearDiscordIfConnected();
+        deps.onSignedOut();
         authState = {
           status: 'reauth_required',
           hasSessionToken: false,
@@ -369,7 +385,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     try {
       const normalized = normalizeCustomFProviderUrl(rawUrl);
       fProviderCustomUrl = normalized;
-      await deps.settingsStore.save({ fProviderCustomUrl: normalized });
+      await deps.settingsStore.update({ fProviderCustomUrl: normalized });
       authState = {
         ...authState,
         errorMessage: null,
@@ -390,6 +406,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     deps.onSignedOut();
     authSecrets = null;
     await deps.vault.clear();
+    await deps.settingsStore.update({ targetNsaId: null });
     await deps.host.clearPartitionStorage(OAUTH_PARTITION).catch(() => {});
     authState = {
       status: (await deps.vault.isEncryptionAvailable()) ? 'unauthenticated' : 'vault_unavailable',
@@ -411,9 +428,30 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     activeOAuthWindow = null;
   };
 
+  const getCoralCredential = (): CoralCredential | null => {
+    if (!authSecrets?.coralAccessToken) {
+      return null;
+    }
+    return {
+      coralAccessToken: authSecrets.coralAccessToken,
+      coralTokenExpiresAtMs: authSecrets.coralTokenExpiresAtMs,
+      nsoVersion: authSecrets.nsoVersion ?? null,
+    };
+  };
+
+  const refreshCoralSession = async (): Promise<boolean> => {
+    if (!authSecrets?.sessionToken) {
+      return false;
+    }
+    await applyCoralAuthentication(authSecrets.sessionToken, false);
+    return authState.status === 'authenticated';
+  };
+
   return {
     init,
     getSnapshot,
+    getCoralCredential,
+    refreshCoralSession,
     startOAuthWindow,
     openOAuthSystemBrowser,
     submitOAuthRedirectUrl,
