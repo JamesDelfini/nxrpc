@@ -24,9 +24,37 @@ export interface PresencePreviewState {
 
 export type AppWindowKind = 'popover' | 'full';
 
+export type AuthSessionStatus =
+  | 'unauthenticated'
+  | 'signing_in'
+  | 'authenticated'
+  | 'reauth_required'
+  | 'transient_error'
+  | 'vault_unavailable';
+
+export type FProviderKind = 'imink' | 'nxapi-znca-api' | 'custom';
+
+export interface WatcherAccountSummary {
+  country: string;
+  language: string;
+  displayName: string | null;
+}
+
+export interface AuthSessionState {
+  status: AuthSessionStatus;
+  hasSessionToken: boolean;
+  pendingSystemBrowserUrl: boolean;
+  activeFProvider: FProviderKind | null;
+  watcherAccount: WatcherAccountSummary | null;
+  errorMessage: string | null;
+  reauthPrompt: string | null;
+}
+
 export interface AppShellState {
   preview: PresencePreviewState;
   settings: ActivityToggleSettings;
+  auth: AuthSessionState;
+  fProviderCustomUrl: string | null;
   popoverVisible: boolean;
   fullWindowVisible: boolean;
 }

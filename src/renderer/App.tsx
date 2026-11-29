@@ -78,6 +78,12 @@ export function App({ view }: AppProps) {
       onUpdateSettings={handleUpdateSettings}
       onPollNow={handlePollNow}
       onSelectStubMode={handleSelectStubMode}
+      onStartOAuthWindow={() => void window.nxrpc.startOAuthWindow().then(setShellState)}
+      onOpenOAuthSystemBrowser={() => void window.nxrpc.openOAuthSystemBrowser().then(setShellState)}
+      onSubmitOAuthRedirectUrl={(url) => void window.nxrpc.submitOAuthRedirectUrl(url).then(setShellState)}
+      onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(setShellState)}
+      onSignOut={() => void window.nxrpc.signOut().then(setShellState)}
+      onSetFProviderUrl={(url) => void window.nxrpc.setFProviderUrl(url).then(setShellState)}
     />
   );
 }

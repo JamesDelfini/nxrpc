@@ -1,5 +1,7 @@
 import { IPC_CHANNELS } from '../shared/ipc';
 import type { ActivityToggleSettings, AppShellState, PreviewMode } from '../shared/types';
+import { createAuthController } from './authController';
+import { createNoopDiscordTransport, type DiscordTransport } from './discordTransport';
 import type { ElectronHost, Rectangle } from './electronHost';
 import {
   createDefaultBasePresence,
@@ -7,6 +9,8 @@ import {
   toPresencePreviewState,
   type SanitizedBasePresence,
 } from './previewState';
+import { SettingsStore } from './settingsStore';
+import { TokenVault } from './tokenVault';
 import { createSwitchTemplateRepresentations } from './trayIcon';
 
 const POPOVER_WIDTH = 344;
@@ -22,9 +26,24 @@ function computePopoverBounds(trayBounds: Rectangle, workArea: Rectangle): Recta
   return { x, y, width: POPOVER_WIDTH, height: POPOVER_HEIGHT };
 }
 
+function toIdleBasePresence(base: SanitizedBasePresence): SanitizedBasePresence {
+  return {
+    ...base,
+    baseMode: 'idle',
+    gameName: null,
+    sysDescription: null,
+    imageUri: null,
+    startedAtEpochMs: null,
+    graceRemainingSec: null,
+  };
+}
+
 export interface AppRuntimeOptions {
   preloadPath: string;
   initialPresence?: Record<string, unknown>;
+  vaultDir?: string;
+  fetch?: typeof globalThis.fetch;
+  discordTransport?: DiscordTransport;
 }
 
 export interface AppRuntime {
@@ -97,13 +116,7 @@ export async function createAppRuntime(
     webPreferences,
   });
 
-  const getState = (): AppShellState => ({
-    preview: toPresencePreviewState(activeBase, settings),
-    settings: { ...settings },
-    popoverVisible: popoverWindow.isVisible(),
-    fullWindowVisible: fullWindow.isVisible(),
-  });
-
+  let getState!: () => AppShellState;
   const broadcastState = (): AppShellState => {
     const nextState = getState();
     for (const win of [popoverWindow, fullWindow]) {
@@ -112,6 +125,34 @@ export async function createAppRuntime(
       }
     }
     return nextState;
+  };
+
+  const dataDir = options.vaultDir ?? host.getUserDataPath();
+  const authController = createAuthController({
+    host,
+    vault: new TokenVault(dataDir, host.safeStorage),
+    settingsStore: new SettingsStore(dataDir),
+    discordTransport: options.discordTransport ?? createNoopDiscordTransport(),
+    fetchFn: options.fetch ?? ((input, init) => globalThis.fetch(input, init)),
+    onStateChanged: () => {
+      broadcastState();
+    },
+    onSignedOut: () => {
+      activeBase = toIdleBasePresence(activeBase);
+    },
+  });
+  await authController.init();
+
+  getState = (): AppShellState => {
+    const authSnapshot = authController.getSnapshot();
+    return {
+      preview: toPresencePreviewState(activeBase, settings),
+      settings: { ...settings },
+      auth: authSnapshot.auth,
+      fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
+      popoverVisible: popoverWindow.isVisible(),
+      fullWindowVisible: fullWindow.isVisible(),
+    };
   };
 
   for (const win of [fullWindow, popoverWindow]) {
@@ -195,15 +236,7 @@ export async function createAppRuntime(
 
     settings = { ...settings, publishRpc: true };
     if (mode === 'idle') {
-      activeBase = {
-        ...activeBase,
-        baseMode: 'idle',
-        gameName: null,
-        sysDescription: null,
-        imageUri: null,
-        startedAtEpochMs: null,
-        graceRemainingSec: null,
-      };
+      activeBase = toIdleBasePresence(activeBase);
       return broadcastState();
     }
 
@@ -224,6 +257,7 @@ export async function createAppRuntime(
       }
     }
     tray.destroy();
+    authController.dispose();
     if (!popoverWindow.isDestroyed()) popoverWindow.close();
     if (!fullWindow.isDestroyed()) fullWindow.close();
     host.quit();
@@ -237,6 +271,30 @@ export async function createAppRuntime(
   host.handleIpc(IPC_CHANNELS.SET_PREVIEW_STUB_MODE, (_event, mode) =>
     setPreviewStubMode(mode as PreviewMode),
   );
+  host.handleIpc(IPC_CHANNELS.START_OAUTH_WINDOW, async () => {
+    await authController.startOAuthWindow();
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER, async () => {
+    await authController.openOAuthSystemBrowser();
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL, async (_event, redirectUrl) => {
+    await authController.submitOAuthRedirectUrl(typeof redirectUrl === 'string' ? redirectUrl : '');
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.RETRY_AUTH_SESSION, async () => {
+    await authController.retryAuthSession();
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SIGN_OUT, async () => {
+    await authController.signOut();
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SET_F_PROVIDER_URL, async (_event, url) => {
+    await authController.setFProviderUrl(typeof url === 'string' || url === null ? url : null);
+    return getState();
+  });
   host.handleIpc(IPC_CHANNELS.OPEN_FULL_WINDOW, () => {
     openFullWindow();
   });

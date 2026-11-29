@@ -6,16 +6,22 @@ import {
   app,
   ipcMain,
   nativeImage,
+  safeStorage,
   screen,
+  session,
+  shell,
   type NativeImage,
 } from 'electron';
 import type { AppWindowKind } from '../shared/types';
 import type {
   ElectronHost,
   HostImage,
+  HostOAuthWindow,
   HostTray,
   HostWindow,
   HostWindowOptions,
+  OAuthNavigationEvent,
+  OAuthWindowOptions,
   Rectangle,
   TemplateImageRepresentation,
   TrayMenuItem,
@@ -124,6 +130,49 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         },
       };
     },
+    createOAuthWindow: (options: OAuthWindowOptions): HostOAuthWindow => {
+      const win = new BrowserWindow({
+        width: options.width,
+        height: options.height,
+        title: options.title,
+        show: true,
+        resizable: true,
+        backgroundColor: '#16181f',
+        webPreferences: {
+          partition: options.webPreferences.partition,
+          sandbox: options.webPreferences.sandbox,
+          contextIsolation: options.webPreferences.contextIsolation,
+          nodeIntegration: options.webPreferences.nodeIntegration,
+        },
+      });
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+      const wrapNavigation =
+        (listener: (event: OAuthNavigationEvent) => void) =>
+        (event: { preventDefault: () => void; url?: string }, legacyUrl: string) => {
+          listener({
+            url: event.url || legacyUrl,
+            preventDefault: () => event.preventDefault(),
+          });
+        };
+
+      return {
+        loadURL: (url) => win.loadURL(url),
+        focus: () => win.focus(),
+        close: () => win.close(),
+        destroy: () => win.destroy(),
+        isDestroyed: () => win.isDestroyed(),
+        onWillRedirect: (listener) => {
+          win.webContents.on('will-redirect', wrapNavigation(listener));
+        },
+        onWillNavigate: (listener) => {
+          win.webContents.on('will-navigate', wrapNavigation(listener));
+        },
+        onClosed: (listener) => {
+          win.on('closed', () => listener());
+        },
+      };
+    },
     createTemplateImage: (representations: TemplateImageRepresentation[]): HostImage => {
       const img = nativeImage.createEmpty();
       for (const rep of representations) {
@@ -176,6 +225,24 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
     },
     removeIpcHandler: (channel) => {
       ipcMain.removeHandler(channel);
+    },
+    getUserDataPath: () => app.getPath('userData'),
+    openExternal: async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:') {
+        throw new Error('Refusing to open non-HTTPS external URL');
+      }
+      await shell.openExternal(parsed.toString());
+    },
+    clearPartitionStorage: async (partition: string) => {
+      const partSession = session.fromPartition(partition);
+      await partSession.clearStorageData();
+      await partSession.clearAuthCache();
+    },
+    safeStorage: {
+      isAsyncEncryptionAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
+      encryptStringAsync: (plainText: string) => safeStorage.encryptStringAsync(plainText),
+      decryptStringAsync: (encrypted: Buffer) => safeStorage.decryptStringAsync(encrypted),
     },
     now: () => Date.now(),
   };

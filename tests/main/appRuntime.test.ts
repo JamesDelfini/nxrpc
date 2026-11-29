@@ -1,10 +1,24 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createAppRuntime } from '../../src/main/appRuntime';
-import type { ElectronHost, HostImage, HostTray, HostWindow, HostWindowOptions, Rectangle } from '../../src/main/electronHost';
+import type {
+  ElectronHost,
+  HostImage,
+  HostOAuthWindow,
+  HostTray,
+  HostWindow,
+  HostWindowOptions,
+  OAuthNavigationEvent,
+  OAuthWindowOptions,
+  Rectangle,
+} from '../../src/main/electronHost';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
 import type { AppShellState, PreviewMode } from '../../src/shared/types';
 
 function createFakeHost(options: { singleInstanceLock?: boolean } = {}) {
+  const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-runtime-test-'));
   const dockCalls: boolean[] = [];
   let quitCount = 0;
   let secondInstanceListener: (() => void) | null = null;
@@ -157,6 +171,16 @@ function createFakeHost(options: { singleInstanceLock?: boolean } = {}) {
       createdWindows.push({ options: winOpts, win });
       return win;
     },
+    createOAuthWindow: (_oauthOpts: OAuthWindowOptions): HostOAuthWindow => ({
+      loadURL: async () => {},
+      focus: () => {},
+      close: () => {},
+      destroy: () => {},
+      isDestroyed: () => false,
+      onWillRedirect: (_listener: (event: OAuthNavigationEvent) => void) => {},
+      onWillNavigate: (_listener: (event: OAuthNavigationEvent) => void) => {},
+      onClosed: () => {},
+    }),
     createTemplateImage: (representations) => {
       const record = { representations, isTemplate: false };
       createdImages.push(record);
@@ -178,6 +202,17 @@ function createFakeHost(options: { singleInstanceLock?: boolean } = {}) {
     },
     removeIpcHandler: (channel) => {
       ipcHandlers.delete(channel);
+    },
+    getUserDataPath: () => tempDataDir,
+    openExternal: async () => {},
+    clearPartitionStorage: async () => {},
+    safeStorage: {
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (plainText) => Buffer.from(plainText, 'utf8'),
+      decryptStringAsync: async (encrypted) => ({
+        result: encrypted.toString('utf8'),
+        shouldReEncrypt: false,
+      }),
     },
     now: () => 1_700_000_000_000,
   };
