@@ -3,9 +3,10 @@ import type { ActivityToggleSettings, AppShellState, PreviewMode } from '../shar
 import { DiscordActivityCard } from './components/DiscordActivityCard';
 import { FProviderSettingsForm } from './components/FProviderSettingsForm';
 import { FriendPickerPanel } from './components/FriendPickerPanel';
+import { GracePeriodSettingsForm } from './components/GracePeriodSettingsForm';
 import { ActivityToggleList } from './components/ToggleSwitch';
 import { WatcherOnboardingPanel } from './components/WatcherOnboardingPanel';
-import { getPreviewPresentation } from './utils/format';
+import { getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
 
 const PREVIEW_MODE_OPTIONS: Array<{ mode: PreviewMode; label: string }> = [
   { mode: 'live', label: 'Live' },
@@ -27,6 +28,7 @@ interface FullWindowViewProps {
   onRetryAuthSession: () => void;
   onSignOut: () => void;
   onSetFProviderUrl: (url: string | null) => void;
+  onSetGracePeriodSec: (seconds: number) => void;
   onRefreshFriends: () => void;
   onSelectTargetProfile: (nsaId: string) => void;
 }
@@ -43,20 +45,22 @@ export function FullWindowView({
   onRetryAuthSession,
   onSignOut,
   onSetFProviderUrl,
+  onSetGracePeriodSec,
   onRefreshFriends,
   onSelectTargetProfile,
 }: FullWindowViewProps) {
   const [payloadOpen, setPayloadOpen] = useState(false);
-  const { preview, settings, auth, target, friends, fProviderCustomUrl } = shellState;
-  const presentation = getPreviewPresentation(preview);
+  const { preview, settings, auth, target, friends, polling, gracePeriodSec, fProviderCustomUrl } = shellState;
+  const presentation = getPreviewPresentation(preview, nowMs);
+  const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
   const isAuthenticated = auth.status === 'authenticated';
   const activeTargetLabel = target.profile
-    ? `${target.profile.name} · ${presentation.statusLabel} · Synced ${preview.syncedSecondsAgo}s ago`
+    ? `${target.profile.name} · ${presentation.statusLabel} · Synced ${syncedAgo}s ago`
     : target.notFoundOnFriendList
-      ? `Target Profile not found · Synced ${preview.syncedSecondsAgo}s ago`
+      ? `Target Profile not found on friend list · Synced ${syncedAgo}s ago`
       : preview.gameName
-        ? `${preview.targetName} · ${presentation.statusLabel} · Synced ${preview.syncedSecondsAgo}s ago`
-        : `Select a Target Profile · Synced ${preview.syncedSecondsAgo}s ago`;
+        ? `${preview.targetName} · ${presentation.statusLabel} · Synced ${syncedAgo}s ago`
+        : `Select a Target Profile · Synced ${syncedAgo}s ago`;
 
   return (
     <div className="fw-shell">
@@ -81,6 +85,7 @@ export function FullWindowView({
         {!isAuthenticated ? (
           <WatcherOnboardingPanel
             auth={auth}
+            pollingPaused={polling.status === 'paused'}
             onStartOAuthWindow={onStartOAuthWindow}
             onOpenOAuthSystemBrowser={onOpenOAuthSystemBrowser}
             onSubmitOAuthRedirectUrl={onSubmitOAuthRedirectUrl}
@@ -105,6 +110,12 @@ export function FullWindowView({
             </div>
 
             <DiscordActivityCard preview={preview} settings={settings} nowMs={nowMs} />
+
+            {(polling.status === 'backoff' || polling.status === 'paused') && polling.errorMessage ? (
+              <div className="fw-alert warning fw-polling-alert" role="alert" data-testid="polling-status-banner">
+                {polling.errorMessage}
+              </div>
+            ) : null}
 
             <div className="fw-drawer">
               <button
@@ -131,6 +142,7 @@ export function FullWindowView({
           <FriendPickerPanel
             friends={friends}
             target={target}
+            hideErrorBanner={polling.status === 'backoff' && Boolean(polling.errorMessage)}
             onRefreshFriends={onRefreshFriends}
             onSelectTargetProfile={onSelectTargetProfile}
           />
@@ -148,6 +160,10 @@ export function FullWindowView({
           <FProviderSettingsForm
             customUrl={fProviderCustomUrl}
             onSaveCustomUrl={onSetFProviderUrl}
+          />
+          <GracePeriodSettingsForm
+            gracePeriodSec={gracePeriodSec}
+            onSaveGracePeriodSec={onSetGracePeriodSec}
           />
           {isAuthenticated && auth.errorMessage ? (
             <div className="fw-alert error" role="alert">

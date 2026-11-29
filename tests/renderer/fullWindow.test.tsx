@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
@@ -114,14 +114,23 @@ function makeShellState(mode: PreviewMode): AppShellState {
       lastFetchedAtMs: null,
       errorMessage: null,
     },
+    polling: {
+      status: 'idle',
+      intervalSec: null,
+      consecutiveFailures: 0,
+      nextPollAtMs: null,
+      backoffUntilMs: null,
+      errorMessage: null,
+    },
+    gracePeriodSec: 180,
     fProviderCustomUrl: null,
     popoverVisible: false,
     fullWindowVisible: true,
   };
 }
 
-function installFullStubBridge(initialMode: PreviewMode = 'live') {
-  let state = makeShellState(initialMode);
+function installFullStubBridge(initialMode: PreviewMode = 'live', overrides: Partial<AppShellState> = {}) {
+  let state: AppShellState = { ...makeShellState(initialMode), ...overrides };
   const listeners = new Set<(next: AppShellState) => void>();
 
   const api: NxrpcApi = {
@@ -153,6 +162,11 @@ function installFullStubBridge(initialMode: PreviewMode = 'live') {
     retryAuthSession: vi.fn(async () => state),
     signOut: vi.fn(async () => state),
     setFProviderUrl: vi.fn(async () => state),
+    setGracePeriodSec: vi.fn(async (seconds) => {
+      state = { ...state, gracePeriodSec: seconds };
+      for (const fn of listeners) fn(state);
+      return state;
+    }),
     refreshFriendList: vi.fn(async () => state),
     selectTargetProfile: vi.fn(async () => state),
     openFullWindow: vi.fn(async () => {}),
@@ -167,12 +181,19 @@ function installFullStubBridge(initialMode: PreviewMode = 'live') {
   };
 
   window.nxrpc = api;
-  return { api };
+  return {
+    api,
+    pushState: (next: AppShellState) => {
+      state = next;
+      for (const fn of listeners) fn(next);
+    },
+  };
 }
 
 describe('Full Window shell via window.nxrpc seam', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   it('renders Live Discord Preview across all 5 PreviewModes, expands Raw RPC Payload drawer, and toggles Show in Dock', async () => {
@@ -214,6 +235,68 @@ describe('Full Window shell via window.nxrpc seam', () => {
     await user.click(screen.getByRole('button', { name: /Poll Now/i }));
     expect(api.pollNow).toHaveBeenCalledTimes(1);
 
+    expect(container.textContent).not.toContain('totalPlayTime');
+    expect(container.textContent).not.toContain('firstPlayedAt');
+  });
+
+  it('ticks local 1-second elapsed timer and Grace countdown in Full Window, shows backoff/missing-target banners, and configures Grace Period', async () => {
+    vi.useFakeTimers();
+    const baseNow = 1_700_000_000_000;
+    vi.setSystemTime(baseNow);
+
+    const initial = makeShellState('grace');
+    initial.preview = {
+      ...initial.preview,
+      startedAtEpochMs: baseNow - 90_000, // 01:30
+      graceRemainingSec: 180,
+      graceExpiresAtEpochMs: baseNow + 180_000,
+      syncedSecondsAgo: 0,
+      syncedAtEpochMs: baseNow,
+    };
+
+    const { api, pushState } = installFullStubBridge('grace', initial);
+    const { container } = render(<App view="full" />);
+    await act(async () => {});
+
+    expect(screen.getByText('01:30 elapsed')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Grace · 03:00');
+
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByText('01:31 elapsed')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Grace · 02:59');
+
+    await act(async () => {
+      pushState({
+        ...makeShellState('live'),
+        polling: {
+          status: 'backoff',
+          intervalSec: 120,
+          consecutiveFailures: 2,
+          nextPollAtMs: baseNow + 120_000,
+          backoffUntilMs: baseNow + 120_000,
+          errorMessage: 'Coral /v3/Friend/List failed (HTTP 503). Retrying in 120s.',
+        },
+        target: {
+          selectedNsaId: 'nsa-missing',
+          profile: null,
+          snapshot: null,
+          notFoundOnFriendList: true,
+        },
+      });
+    });
+
+    expect(screen.getByTestId('polling-status-banner')).toHaveTextContent(/HTTP 503.*Retrying in 120s/i);
+    expect(screen.getAllByText(/Target Profile not found on friend list/i).length).toBeGreaterThanOrEqual(1);
+
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    const graceInput = screen.getByLabelText(/Grace Period/i);
+    await user.clear(graceInput);
+    await user.type(graceInput, '120');
+    await user.click(screen.getByRole('button', { name: /Save Grace Period/i }));
+    expect(api.setGracePeriodSec).toHaveBeenCalledWith(120);
     expect(container.textContent).not.toContain('totalPlayTime');
     expect(container.textContent).not.toContain('firstPlayedAt');
   });

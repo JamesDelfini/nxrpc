@@ -3,7 +3,7 @@ import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
 import { FriendAvatar } from './components/FriendAvatar';
 import { ActivityToggleList } from './components/ToggleSwitch';
-import { formatSanitizedFriendStatus, getPreviewPresentation } from './utils/format';
+import { formatSanitizedFriendStatus, getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
 
 interface PopoverViewProps {
   shellState: AppShellState;
@@ -13,6 +13,32 @@ interface PopoverViewProps {
   onOpenFullWindow: () => void;
   onHidePopover: () => void;
   onQuit: () => void;
+}
+
+function getPopoverBannerText(shellState: AppShellState): string | null {
+  const { auth, target, polling } = shellState;
+  if (auth.status === 'reauth_required') {
+    return auth.reauthPrompt ?? 'Re-authenticate Watcher Account';
+  }
+  if (auth.status === 'transient_error') {
+    return 'Polling paused · Auth refresh error · Open Full Window';
+  }
+  if (auth.status === 'vault_unavailable') {
+    return 'Keychain encryption unavailable';
+  }
+  if (auth.status === 'unauthenticated' || auth.status === 'signing_in') {
+    return 'Watcher Account setup required';
+  }
+  if (target.notFoundOnFriendList) {
+    return 'Target Profile not found on friend list';
+  }
+  if ((polling.status === 'backoff' || polling.status === 'paused') && polling.errorMessage) {
+    return polling.errorMessage;
+  }
+  if (!target.selectedNsaId) {
+    return 'Select Target Profile · Choose in Full Window';
+  }
+  return null;
 }
 
 export function PopoverView({
@@ -25,21 +51,9 @@ export function PopoverView({
   onQuit,
 }: PopoverViewProps) {
   const { preview, settings, auth, target } = shellState;
-  const presentation = getPreviewPresentation(preview);
-  const authBannerText =
-    auth.status === 'reauth_required'
-      ? (auth.reauthPrompt ?? 'Re-authenticate Watcher Account')
-      : auth.status === 'transient_error'
-        ? 'Auth refresh paused · Open Full Window'
-        : auth.status === 'vault_unavailable'
-          ? 'Keychain encryption unavailable'
-          : auth.status === 'unauthenticated' || auth.status === 'signing_in'
-            ? 'Watcher Account setup required'
-            : target.notFoundOnFriendList
-              ? 'Target Profile not found · Choose in Full Window'
-              : !target.selectedNsaId
-                ? 'Select Target Profile · Choose in Full Window'
-                : null;
+  const presentation = getPreviewPresentation(preview, nowMs);
+  const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
+  const authBannerText = getPopoverBannerText(shellState);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -61,7 +75,7 @@ export function PopoverView({
         <div className="vB-brand">
           <span className={`dot ${presentation.dotClass}`} />
           <span>nxrpc</span>
-          <span className="vB-sync">· Synced {preview.syncedSecondsAgo}s ago</span>
+          <span className="vB-sync">· Synced {syncedAgo}s ago</span>
         </div>
         <div className="vB-icon-actions">
           <button

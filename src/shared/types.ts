@@ -70,7 +70,9 @@ export interface PresencePreviewState {
   imageUri: string | null;
   startedAtEpochMs: number | null;
   graceRemainingSec: number | null;
+  graceExpiresAtEpochMs?: number | null;
   syncedSecondsAgo: number;
+  syncedAtEpochMs?: number | null;
   outgoingDiscordPayload: Record<string, unknown> | null;
 }
 
@@ -102,12 +104,25 @@ export interface AuthSessionState {
   reauthPrompt: string | null;
 }
 
+export type PollingStatus = 'idle' | 'active' | 'backoff' | 'paused';
+
+export interface PollingState {
+  status: PollingStatus;
+  intervalSec: number | null;
+  consecutiveFailures: number;
+  nextPollAtMs: number | null;
+  backoffUntilMs: number | null;
+  errorMessage: string | null;
+}
+
 export interface AppShellState {
   preview: PresencePreviewState;
   settings: ActivityToggleSettings;
   auth: AuthSessionState;
   target: TargetProfileState;
   friends: FriendPickerState;
+  polling: PollingState;
+  gracePeriodSec: number;
   fProviderCustomUrl: string | null;
   popoverVisible: boolean;
   fullWindowVisible: boolean;

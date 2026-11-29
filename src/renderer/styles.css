@@ -549,6 +549,11 @@ body,
   color: #ffe29e;
 }
 
+.fw-polling-alert {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
 .fw-alert-title {
   font-weight: 700;
 }

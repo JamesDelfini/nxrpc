@@ -20,13 +20,14 @@ export function App({ view }: AppProps) {
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = window.nxrpc.subscribe((nextState) => {
-      if (active) setShellState(nextState);
-    });
+    const applyShellState = (nextState: AppShellState) => {
+      if (!active) return;
+      setNowMs(Date.now());
+      setShellState(nextState);
+    };
+    const unsubscribe = window.nxrpc.subscribe(applyShellState);
 
-    void window.nxrpc.getShellState().then((initialState) => {
-      if (active) setShellState(initialState);
-    });
+    void window.nxrpc.getShellState().then(applyShellState);
 
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
@@ -43,16 +44,21 @@ export function App({ view }: AppProps) {
     return <div className="shell-loading">Loading nxrpc…</div>;
   }
 
+  const applyResolvedState = (nextState: AppShellState) => {
+    setNowMs(Date.now());
+    setShellState(nextState);
+  };
+
   const handleUpdateSettings = (patch: Partial<ActivityToggleSettings>) => {
-    void window.nxrpc.updateSettings(patch).then(setShellState);
+    void window.nxrpc.updateSettings(patch).then(applyResolvedState);
   };
 
   const handlePollNow = () => {
-    void window.nxrpc.pollNow().then(setShellState);
+    void window.nxrpc.pollNow().then(applyResolvedState);
   };
 
   const handleSelectStubMode = (mode: PreviewMode) => {
-    void window.nxrpc.setPreviewStubMode(mode).then(setShellState);
+    void window.nxrpc.setPreviewStubMode(mode).then(applyResolvedState);
   };
 
   if (windowView === 'popover') {
@@ -78,15 +84,16 @@ export function App({ view }: AppProps) {
       onUpdateSettings={handleUpdateSettings}
       onPollNow={handlePollNow}
       onSelectStubMode={handleSelectStubMode}
-      onStartOAuthWindow={() => void window.nxrpc.startOAuthWindow().then(setShellState)}
-      onOpenOAuthSystemBrowser={() => void window.nxrpc.openOAuthSystemBrowser().then(setShellState)}
-      onSubmitOAuthRedirectUrl={(url) => void window.nxrpc.submitOAuthRedirectUrl(url).then(setShellState)}
-      onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(setShellState)}
-      onSignOut={() => void window.nxrpc.signOut().then(setShellState)}
-      onSetFProviderUrl={(url) => void window.nxrpc.setFProviderUrl(url).then(setShellState)}
-      onRefreshFriends={() => void window.nxrpc.refreshFriendList().then(setShellState)}
+      onStartOAuthWindow={() => void window.nxrpc.startOAuthWindow().then(applyResolvedState)}
+      onOpenOAuthSystemBrowser={() => void window.nxrpc.openOAuthSystemBrowser().then(applyResolvedState)}
+      onSubmitOAuthRedirectUrl={(url) => void window.nxrpc.submitOAuthRedirectUrl(url).then(applyResolvedState)}
+      onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(applyResolvedState)}
+      onSignOut={() => void window.nxrpc.signOut().then(applyResolvedState)}
+      onSetFProviderUrl={(url) => void window.nxrpc.setFProviderUrl(url).then(applyResolvedState)}
+      onSetGracePeriodSec={(seconds) => void window.nxrpc.setGracePeriodSec(seconds).then(applyResolvedState)}
+      onRefreshFriends={() => void window.nxrpc.refreshFriendList().then(applyResolvedState)}
       onSelectTargetProfile={(nsaId) =>
-        void window.nxrpc.selectTargetProfile(nsaId).then(setShellState)
+        void window.nxrpc.selectTargetProfile(nsaId).then(applyResolvedState)
       }
     />
   );

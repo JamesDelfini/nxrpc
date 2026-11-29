@@ -40,7 +40,21 @@ export interface PreviewPresentation {
   dimmed: boolean;
 }
 
-export function getPreviewPresentation(preview: PresencePreviewState): PreviewPresentation {
+export function getSyncedSecondsAgo(preview: PresencePreviewState, nowMs: number): number {
+  if (preview.syncedAtEpochMs != null) {
+    return Math.max(0, Math.floor((nowMs - preview.syncedAtEpochMs) / 1000));
+  }
+  return preview.syncedSecondsAgo;
+}
+
+export function getGraceRemainingSec(preview: PresencePreviewState, nowMs?: number): number {
+  if (preview.graceExpiresAtEpochMs != null && nowMs != null) {
+    return Math.max(0, Math.ceil((preview.graceExpiresAtEpochMs - nowMs) / 1000));
+  }
+  return preview.graceRemainingSec ?? 0;
+}
+
+export function getPreviewPresentation(preview: PresencePreviewState, nowMs?: number): PreviewPresentation {
   switch (preview.mode) {
     case 'live':
       return {
@@ -51,7 +65,7 @@ export function getPreviewPresentation(preview: PresencePreviewState): PreviewPr
         dimmed: false,
       };
     case 'grace': {
-      const rem = preview.graceRemainingSec ?? 0;
+      const rem = getGraceRemainingSec(preview, nowMs);
       return {
         dotClass: 'grace',
         badgeText: `Grace · ${formatDuration(rem)}`,
