@@ -90,6 +90,9 @@ export function App({ view }: AppProps) {
       onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(applyResolvedState)}
       onSignOut={() => void window.nxrpc.signOut().then(applyResolvedState)}
       onSetFProviderUrl={(url) => void window.nxrpc.setFProviderUrl(url).then(applyResolvedState)}
+      onSetDiscordClientId={(clientId) =>
+        void window.nxrpc.setDiscordClientId(clientId).then(applyResolvedState)
+      }
       onSetGracePeriodSec={(seconds) => void window.nxrpc.setGracePeriodSec(seconds).then(applyResolvedState)}
       onRefreshFriends={() => void window.nxrpc.refreshFriendList().then(applyResolvedState)}
       onSelectTargetProfile={(nsaId) =>

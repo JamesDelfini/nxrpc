@@ -174,6 +174,7 @@ export async function createAppRuntime(
       polling: pollingSnapshot.polling,
       gracePeriodSec: pollingSnapshot.gracePeriodSec,
       fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
+      discordClientId: pollingSnapshot.discordClientId,
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
     };
@@ -228,6 +229,7 @@ export async function createAppRuntime(
 
   const updateSettings = async (patch: Partial<ActivityToggleSettings>): Promise<AppShellState> => {
     const prevShowInDock = settings.showInDock;
+    const prevPublishRpc = settings.publishRpc;
     const nextSettings = { ...settings };
     for (const key of ['publishRpc', 'showSysDescription', 'showConsoleBadge', 'showInDock'] as const) {
       if (typeof patch[key] === 'boolean') {
@@ -238,8 +240,9 @@ export async function createAppRuntime(
     if (settings.showInDock !== prevShowInDock) {
       host.setDockVisible(settings.showInDock);
     }
-    if (pollingController.getSnapshot().target.selectedNsaId) {
-      await pollingController.syncDiscordActivity();
+    const pausedJustNow = prevPublishRpc && !settings.publishRpc;
+    if (pollingController.getSnapshot().target.selectedNsaId || pausedJustNow) {
+      await pollingController.syncDiscordActivity({ forceClear: pausedJustNow });
     }
     return broadcastState();
   };
@@ -317,6 +320,10 @@ export async function createAppRuntime(
   });
   host.handleIpc(IPC_CHANNELS.SET_F_PROVIDER_URL, async (_event, url) => {
     await authController.setFProviderUrl(typeof url === 'string' || url === null ? url : null);
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, async (_event, clientId) => {
+    await pollingController.setDiscordClientId(typeof clientId === 'string' ? clientId : null);
     return getState();
   });
   host.handleIpc(IPC_CHANNELS.SET_GRACE_PERIOD, async (_event, seconds) => {

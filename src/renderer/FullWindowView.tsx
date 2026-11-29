@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ActivityToggleSettings, AppShellState, PreviewMode } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
+import { DiscordClientIdSettingsForm } from './components/DiscordClientIdSettingsForm';
 import { FProviderSettingsForm } from './components/FProviderSettingsForm';
 import { FriendPickerPanel } from './components/FriendPickerPanel';
 import { GracePeriodSettingsForm } from './components/GracePeriodSettingsForm';
@@ -28,6 +29,7 @@ interface FullWindowViewProps {
   onRetryAuthSession: () => void;
   onSignOut: () => void;
   onSetFProviderUrl: (url: string | null) => void;
+  onSetDiscordClientId: (clientId: string | null) => void;
   onSetGracePeriodSec: (seconds: number) => void;
   onRefreshFriends: () => void;
   onSelectTargetProfile: (nsaId: string) => void;
@@ -45,12 +47,23 @@ export function FullWindowView({
   onRetryAuthSession,
   onSignOut,
   onSetFProviderUrl,
+  onSetDiscordClientId,
   onSetGracePeriodSec,
   onRefreshFriends,
   onSelectTargetProfile,
 }: FullWindowViewProps) {
   const [payloadOpen, setPayloadOpen] = useState(false);
-  const { preview, settings, auth, target, friends, polling, gracePeriodSec, fProviderCustomUrl } = shellState;
+  const {
+    preview,
+    settings,
+    auth,
+    target,
+    friends,
+    polling,
+    gracePeriodSec,
+    fProviderCustomUrl,
+    discordClientId,
+  } = shellState;
   const presentation = getPreviewPresentation(preview, nowMs);
   const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
   const isAuthenticated = auth.status === 'authenticated';
@@ -164,6 +177,10 @@ export function FullWindowView({
           <GracePeriodSettingsForm
             gracePeriodSec={gracePeriodSec}
             onSaveGracePeriodSec={onSetGracePeriodSec}
+          />
+          <DiscordClientIdSettingsForm
+            discordClientId={discordClientId}
+            onSaveDiscordClientId={onSetDiscordClientId}
           />
           {isAuthenticated && auth.errorMessage ? (
             <div className="fw-alert error" role="alert">

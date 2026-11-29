@@ -124,6 +124,7 @@ export interface AppShellState {
   polling: PollingState;
   gracePeriodSec: number;
   fProviderCustomUrl: string | null;
+  discordClientId: string | null;
   popoverVisible: boolean;
   fullWindowVisible: boolean;
 }

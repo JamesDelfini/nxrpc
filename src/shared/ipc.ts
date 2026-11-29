@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   RETRY_AUTH_SESSION: 'nxrpc:retry-auth-session',
   SIGN_OUT: 'nxrpc:sign-out',
   SET_F_PROVIDER_URL: 'nxrpc:set-f-provider-url',
+  SET_DISCORD_CLIENT_ID: 'nxrpc:set-discord-client-id',
   SET_GRACE_PERIOD: 'nxrpc:set-grace-period',
   REFRESH_FRIEND_LIST: 'nxrpc:refresh-friend-list',
   SELECT_TARGET_PROFILE: 'nxrpc:select-target-profile',
@@ -31,6 +32,7 @@ export interface NxrpcApi {
   retryAuthSession: () => Promise<AppShellState>;
   signOut: () => Promise<AppShellState>;
   setFProviderUrl: (url: string | null) => Promise<AppShellState>;
+  setDiscordClientId: (clientId: string | null) => Promise<AppShellState>;
   setGracePeriodSec: (seconds: number) => Promise<AppShellState>;
   refreshFriendList: () => Promise<AppShellState>;
   selectTargetProfile: (nsaId: string | null) => Promise<AppShellState>;

@@ -119,6 +119,7 @@ function makeShellState(
     },
     gracePeriodSec: 180,
     fProviderCustomUrl: null,
+    discordClientId: null,
     popoverVisible: true,
     fullWindowVisible: false,
   };
@@ -157,6 +158,7 @@ function installStubBridge(initialState: AppShellState) {
     retryAuthSession: vi.fn(async () => state),
     signOut: vi.fn(async () => state),
     setFProviderUrl: vi.fn(async () => state),
+    setDiscordClientId: vi.fn(async () => state),
     setGracePeriodSec: vi.fn(async () => state),
     refreshFriendList: vi.fn(async () => state),
     selectTargetProfile: vi.fn(async () => state),
@@ -330,5 +332,30 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     expect(api.openFullWindow).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain('totalPlayTime');
     expect(container.textContent).not.toContain('firstPlayedAt');
+  });
+
+  it('renders https artwork img and falls back safely when imageUri is non-https', async () => {
+    const { pushState } = installStubBridge(
+      makeShellState('live', {
+        preview: {
+          imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+        },
+      }),
+    );
+
+    render(<App view="popover" />);
+    const img = (await screen.findByRole('img', { name: 'Mario Kart World' })) as HTMLImageElement;
+    expect(img.src).toBe('https://img-eshop.cdn.nintendo.net/i/mkw.jpg');
+
+    await act(async () => {
+      pushState(
+        makeShellState('live', {
+          preview: {
+            imageUri: 'http://insecure.example.com/mkw.jpg',
+          },
+        }),
+      );
+    });
+    expect(screen.queryByRole('img', { name: 'Mario Kart World' })).not.toBeInTheDocument();
   });
 });

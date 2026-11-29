@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { app, session } from 'electron';
 import { createAppRuntime } from './main/appRuntime';
+import { createDiscordRpcTransport } from './main/discordTransport';
 import { createElectronHostAdapter } from './main/electronHostAdapter';
 
 async function boot(): Promise<void> {
@@ -31,6 +32,7 @@ async function boot(): Promise<void> {
 
   await createAppRuntime(host, {
     preloadPath: path.join(__dirname, 'preload.cjs'),
+    discordTransport: createDiscordRpcTransport(),
   });
 }
 

@@ -63,6 +63,7 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
 
   const badgeKey = preview.platform === 'Switch 2' ? 'ns2' : 'ns1';
   const badgeCode = preview.platform === 'Switch 2' ? 'S2' : 'NS';
+  const canRenderHttpsImage = Boolean(preview.imageUri && preview.imageUri.startsWith('https://'));
   const subtitle = hasGame
     ? settings.showSysDescription && preview.sysDescription
       ? preview.sysDescription
@@ -81,7 +82,7 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
       <div className="discord-body">
         <div className="discord-art-wrap">
           <div className="discord-art">
-            {preview.imageUri && !imgFailed ? (
+            {canRenderHttpsImage && preview.imageUri && !imgFailed ? (
               <img
                 src={preview.imageUri}
                 alt={preview.gameName ?? 'Game artwork'}

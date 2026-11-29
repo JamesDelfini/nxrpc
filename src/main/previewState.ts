@@ -84,7 +84,14 @@ export function sanitizeRawPresence(
 
 export function resolveLargeImage(imageUri: string | null, platform: ConsolePlatform | null): string {
   if (imageUri && imageUri.startsWith('https://') && imageUri.length <= 256) {
-    return imageUri;
+    try {
+      const parsed = new URL(imageUri);
+      if (parsed.protocol === 'https:') {
+        return imageUri;
+      }
+    } catch {
+      // Invalid URL falls back to bundled default asset key.
+    }
   }
   return platform === 'Switch 2' ? 'switch2_default' : 'switch_default';
 }
@@ -104,7 +111,7 @@ export function buildDiscordActivityInput(
     largeImageText: base.gameName,
   };
 
-  if (settings.showSysDescription && base.sysDescription) {
+  if (settings.showSysDescription && base.sysDescription && base.sysDescription.trim().length > 0) {
     activity.state = base.sysDescription;
   }
 
