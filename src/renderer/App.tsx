@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ActivityToggleSettings, AppShellState, AppWindowKind, PreviewMode } from '../shared/types';
+import type { ActivityToggleSettings, AppShellState, AppWindowKind } from '../shared/types';
 import { FullWindowView } from './FullWindowView';
 import { PopoverView } from './PopoverView';
 
@@ -57,10 +57,6 @@ export function App({ view }: AppProps) {
     void window.nxrpc.pollNow().then(applyResolvedState);
   };
 
-  const handleSelectStubMode = (mode: PreviewMode) => {
-    void window.nxrpc.setPreviewStubMode(mode).then(applyResolvedState);
-  };
-
   if (windowView === 'popover') {
     return (
       <div className="popover-root">
@@ -83,7 +79,6 @@ export function App({ view }: AppProps) {
       nowMs={nowMs}
       onUpdateSettings={handleUpdateSettings}
       onPollNow={handlePollNow}
-      onSelectStubMode={handleSelectStubMode}
       onStartOAuthWindow={() => void window.nxrpc.startOAuthWindow().then(applyResolvedState)}
       onOpenOAuthSystemBrowser={() => void window.nxrpc.openOAuthSystemBrowser().then(applyResolvedState)}
       onSubmitOAuthRedirectUrl={(url) => void window.nxrpc.submitOAuthRedirectUrl(url).then(applyResolvedState)}

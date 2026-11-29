@@ -1,35 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
-import type { NxrpcApi } from '../../src/shared/ipc';
 import type { AppShellState, AuthSessionState } from '../../src/shared/types';
+import { installNxrpcBridge, makeAppShellState } from './helpers/nxrpcBridge';
 
 function makeAuthShellState(
   authOverrides: Partial<AuthSessionState> = {},
   shellOverrides: Partial<AppShellState> = {},
 ): AppShellState {
-  return {
-    preview: {
-      mode: 'idle',
-      targetName: 'Target Profile',
-      platform: null,
-      gameName: null,
-      sysDescription: null,
-      imageUri: null,
-      startedAtEpochMs: null,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 0,
-      outgoingDiscordPayload: null,
-    },
-    settings: {
-      publishRpc: true,
-      showSysDescription: true,
-      showConsoleBadge: true,
-      showInDock: false,
-      launchAtLogin: false,
-    },
+  return makeAppShellState('idle', {
     auth: {
       status: 'unauthenticated',
       hasSessionToken: false,
@@ -40,127 +21,49 @@ function makeAuthShellState(
       reauthPrompt: null,
       ...authOverrides,
     },
-    target: {
-      selectedNsaId: null,
-      profile: null,
-      snapshot: null,
-      notFoundOnFriendList: false,
-    },
-    friends: {
-      status: 'idle',
-      items: [],
-      lastFetchedAtMs: null,
-      errorMessage: null,
-    },
-    polling: {
-      status: 'idle',
-      intervalSec: null,
-      consecutiveFailures: 0,
-      nextPollAtMs: null,
-      backoffUntilMs: null,
-      errorMessage: null,
-    },
-    gracePeriodSec: 180,
-    fProviderCustomUrl: null,
-    discordClientId: null,
-    popoverVisible: false,
-    fullWindowVisible: true,
     ...shellOverrides,
-  };
+  });
 }
 
 function installOnboardingBridge(initialState: AppShellState) {
-  let state = initialState;
-  const listeners = new Set<(next: AppShellState) => void>();
-
-  const publish = (next: AppShellState) => {
-    state = next;
-    for (const fn of listeners) fn(next);
-  };
-
-  const api: NxrpcApi = {
-    getShellState: vi.fn(async () => state),
-    updateSettings: vi.fn(async (patch) => {
-      publish({ ...state, settings: { ...state.settings, ...patch } });
-      return state;
+  return installNxrpcBridge(initialState, {
+    startOAuthWindow: (curr) => ({
+      ...curr,
+      auth: { ...curr.auth, status: 'signing_in' },
     }),
-    pollNow: vi.fn(async () => state),
-    setPreviewStubMode: vi.fn(async () => state),
-    startOAuthWindow: vi.fn(async () => {
-      publish({
-        ...state,
-        auth: { ...state.auth, status: 'signing_in' },
-      });
-      return state;
+    openOAuthSystemBrowser: (curr) => ({
+      ...curr,
+      auth: { ...curr.auth, pendingSystemBrowserUrl: true },
     }),
-    openOAuthSystemBrowser: vi.fn(async () => {
-      publish({
-        ...state,
-        auth: { ...state.auth, pendingSystemBrowserUrl: true },
-      });
-      return state;
+    submitOAuthRedirectUrl: (curr) => ({
+      ...curr,
+      auth: {
+        status: 'authenticated',
+        hasSessionToken: true,
+        pendingSystemBrowserUrl: false,
+        activeFProvider: 'imink',
+        watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherTwo' },
+        errorMessage: null,
+        reauthPrompt: null,
+      },
     }),
-    submitOAuthRedirectUrl: vi.fn(async () => {
-      publish({
-        ...state,
-        auth: {
-          status: 'authenticated',
-          hasSessionToken: true,
-          pendingSystemBrowserUrl: false,
-          activeFProvider: 'imink',
-          watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherTwo' },
-          errorMessage: null,
-          reauthPrompt: null,
-        },
-      });
-      return state;
+    retryAuthSession: (curr) => ({
+      ...curr,
+      auth: {
+        status: 'authenticated',
+        hasSessionToken: true,
+        pendingSystemBrowserUrl: false,
+        activeFProvider: 'nxapi-znca-api',
+        watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherTwo' },
+        errorMessage: null,
+        reauthPrompt: null,
+      },
     }),
-    retryAuthSession: vi.fn(async () => {
-      publish({
-        ...state,
-        auth: {
-          status: 'authenticated',
-          hasSessionToken: true,
-          pendingSystemBrowserUrl: false,
-          activeFProvider: 'nxapi-znca-api',
-          watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherTwo' },
-          errorMessage: null,
-          reauthPrompt: null,
-        },
-      });
-      return state;
-    }),
-    signOut: vi.fn(async () => {
-      publish(makeAuthShellState());
-      return state;
-    }),
-    setFProviderUrl: vi.fn(async (url) => {
-      publish({
-        ...state,
-        fProviderCustomUrl: url,
-      });
-      return state;
-    }),
-    setDiscordClientId: vi.fn(async () => state),
-    setGracePeriodSec: vi.fn(async () => state),
-    refreshFriendList: vi.fn(async () => state),
-    selectTargetProfile: vi.fn(async () => state),
-    openFullWindow: vi.fn(async () => {}),
-    hidePopover: vi.fn(async () => {}),
-    quit: vi.fn(async () => {}),
-    subscribe: vi.fn((listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    }),
-  };
-
-  window.nxrpc = api;
-  return { api, publish };
+    signOut: () => makeAuthShellState(),
+  });
 }
 
-describe('Full Window Onboarding & Watcher Account Auth via window.nxrpc seam', () => {
+describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc seam', () => {
   afterEach(() => {
     cleanup();
   });
@@ -174,7 +77,7 @@ describe('Full Window Onboarding & Watcher Account Auth via window.nxrpc seam', 
     expect(await screen.findByRole('heading', { name: /Watcher Account Setup/i })).toBeInTheDocument();
     expect(screen.getByText(/free secondary Watcher Account/i)).toBeInTheDocument();
     expect(screen.getByText(/Link it once to a Switch profile/i)).toBeInTheDocument();
-    expect(screen.getByText(/Add your main Switch as a friend/i)).toBeInTheDocument();
+    expect(screen.getByText(/Add your Target Profile as a friend/i)).toBeInTheDocument();
 
     const privacyNotice = screen.getByTestId('f-provider-privacy-notice');
     expect(privacyNotice).toHaveTextContent(/short-lived JWT/i);
@@ -263,7 +166,7 @@ describe('Full Window Onboarding & Watcher Account Auth via window.nxrpc seam', 
     expect(screen.getByRole('button', { name: /Sign In with Watcher Account/i })).toBeDisabled();
   });
 
-  it('displays connected Watcher Account status with Sign Out action returning to onboarding, and surfaces re-auth prompt in popover', async () => {
+  it('displays connected Watcher Account Auth Session with Sign Out action returning to onboarding, and surfaces re-auth prompt in popover', async () => {
     const user = userEvent.setup();
     const { api } = installOnboardingBridge(
       makeAuthShellState({

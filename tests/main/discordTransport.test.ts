@@ -1,7 +1,7 @@
 import { Transport, type ClientOptions, type TransportOptions } from '@xhayper/discord-rpc';
 import { ActivityType, StatusDisplayType } from 'discord-api-types/v10';
 import { describe, expect, it } from 'vitest';
-import { createDiscordRpcTransport } from '../../src/main/discordTransport';
+import { createDiscordRpcTransport, toDiscordIpcActivityJson } from '../../src/main/discordTransport';
 import { DEFAULT_DISCORD_CLIENT_ID } from '../../src/shared/constants';
 
 interface SentFrame {
@@ -121,7 +121,7 @@ describe('createDiscordRpcTransport (@xhayper/discord-rpc boundary)', () => {
     expect(harness.instances.at(-1)?.clientIdAtCreate).toBe(DEFAULT_DISCORD_CLIENT_ID);
 
     // Publishes SET_ACTIVITY with Playing type, StatusDisplayType.Details, assets, and timestamps.start
-    await rpc.setActivity!({
+    const activityInput = {
       details: 'Mario Kart World',
       state: 'Online Knockout Tour · 24 Players',
       largeImageKey: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
@@ -129,12 +129,16 @@ describe('createDiscordRpcTransport (@xhayper/discord-rpc boundary)', () => {
       smallImageKey: 'badge_switch_2',
       smallImageText: 'Nintendo Switch 2',
       startTimestampSec: 1_700_000_000,
-    });
+    };
+    await rpc.setActivity!(activityInput);
 
     const activeTransport = harness.instances.at(-1)!;
     expect(activeTransport.sentFrames).toHaveLength(1);
     const setFrame = activeTransport.sentFrames[0]!;
     expect(setFrame.cmd).toBe('SET_ACTIVITY');
+    expect(setFrame.args.activity).toEqual(
+      expect.objectContaining(toDiscordIpcActivityJson(activityInput)),
+    );
     expect(setFrame.args.activity).toEqual(
       expect.objectContaining({
         type: ActivityType.Playing,

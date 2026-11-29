@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writeFileAtomic } from './atomicFile';
 import { normalizeCustomFProviderUrl } from './nintendoAuth';
 
 const SETTINGS_FILENAME = 'settings.json';
@@ -61,7 +62,6 @@ export function normalizeGracePeriodSec(value: unknown): number {
 export class SettingsStore {
   private readonly filePath: string;
   private writeQueue: Promise<unknown> = Promise.resolve();
-  private writeSeq = 0;
 
   constructor(dataDir: string) {
     this.filePath = path.join(dataDir, SETTINGS_FILENAME);
@@ -96,9 +96,6 @@ export class SettingsStore {
   }
 
   async save(config: PersistedAppConfig): Promise<void> {
-    await fs.mkdir(path.dirname(this.filePath), { recursive: true });
-    this.writeSeq += 1;
-    const tempPath = `${this.filePath}.${process.pid}.${this.writeSeq}.tmp`;
     const serialized: Record<string, unknown> = {
       fProviderCustomUrl: config.fProviderCustomUrl,
       targetNsaId: config.targetNsaId,
@@ -123,8 +120,7 @@ export class SettingsStore {
     if (config.showConsoleBadge === false) {
       serialized.showConsoleBadge = false;
     }
-    await fs.writeFile(tempPath, JSON.stringify(serialized, null, 2), 'utf8');
-    await fs.rename(tempPath, this.filePath);
+    await writeFileAtomic(this.filePath, JSON.stringify(serialized, null, 2));
   }
 
   update(patch: Partial<PersistedAppConfig>): Promise<PersistedAppConfig> {

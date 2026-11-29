@@ -1,28 +1,19 @@
 import { useState } from 'react';
-import type { ActivityToggleSettings, AppShellState, PreviewMode } from '../shared/types';
+import { DEFAULT_DISCORD_CLIENT_ID } from '../shared/constants';
+import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
-import { DiscordClientIdSettingsForm } from './components/DiscordClientIdSettingsForm';
-import { FProviderSettingsForm } from './components/FProviderSettingsForm';
 import { FriendPickerPanel } from './components/FriendPickerPanel';
 import { GracePeriodSettingsForm } from './components/GracePeriodSettingsForm';
+import { OptionalSettingForm } from './components/OptionalSettingForm';
 import { ActivityToggleList } from './components/ToggleSwitch';
 import { WatcherOnboardingPanel } from './components/WatcherOnboardingPanel';
 import { getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
-
-const PREVIEW_MODE_OPTIONS: Array<{ mode: PreviewMode; label: string }> = [
-  { mode: 'live', label: 'Live' },
-  { mode: 'grace', label: 'Grace Period' },
-  { mode: 'discord_offline', label: 'Discord Offline' },
-  { mode: 'paused', label: 'RPC Paused' },
-  { mode: 'idle', label: 'Idle' },
-];
 
 interface FullWindowViewProps {
   shellState: AppShellState;
   nowMs: number;
   onUpdateSettings: (patch: Partial<ActivityToggleSettings>) => void;
   onPollNow: () => void;
-  onSelectStubMode: (mode: PreviewMode) => void;
   onStartOAuthWindow: () => void;
   onOpenOAuthSystemBrowser: () => void;
   onSubmitOAuthRedirectUrl: (url: string) => void;
@@ -40,7 +31,6 @@ export function FullWindowView({
   nowMs,
   onUpdateSettings,
   onPollNow,
-  onSelectStubMode,
   onStartOAuthWindow,
   onOpenOAuthSystemBrowser,
   onSubmitOAuthRedirectUrl,
@@ -68,11 +58,11 @@ export function FullWindowView({
   const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
   const isAuthenticated = auth.status === 'authenticated';
   const activeTargetLabel = target.profile
-    ? `${target.profile.name} · ${presentation.statusLabel} · Synced ${syncedAgo}s ago`
+    ? `${target.profile.name} · ${presentation.presenceLabel} · Synced ${syncedAgo}s ago`
     : target.notFoundOnFriendList
       ? `Target Profile not found on friend list · Synced ${syncedAgo}s ago`
       : preview.gameName
-        ? `${preview.targetName} · ${presentation.statusLabel} · Synced ${syncedAgo}s ago`
+        ? `${preview.targetName} · ${presentation.presenceLabel} · Synced ${syncedAgo}s ago`
         : `Select a Target Profile · Synced ${syncedAgo}s ago`;
 
   return (
@@ -108,18 +98,6 @@ export function FullWindowView({
           <section className="fw-panel">
             <div className="fw-panel-head">
               <h2>Live Discord Preview</h2>
-              <div className="fw-mode-pills" role="group" aria-label="Preview Mode Stub">
-                {PREVIEW_MODE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.mode}
-                    type="button"
-                    className={`fw-mode-pill ${preview.mode === opt.mode ? 'active' : ''}`}
-                    onClick={() => onSelectStubMode(opt.mode)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
             </div>
 
             <DiscordActivityCard preview={preview} settings={settings} nowMs={nowMs} />
@@ -155,7 +133,10 @@ export function FullWindowView({
           <FriendPickerPanel
             friends={friends}
             target={target}
-            hideErrorBanner={polling.status === 'backoff' && Boolean(polling.errorMessage)}
+            hideErrorBanner={
+              (polling.status === 'backoff' || polling.status === 'paused') &&
+              Boolean(polling.errorMessage)
+            }
             onRefreshFriends={onRefreshFriends}
             onSelectTargetProfile={onSelectTargetProfile}
           />
@@ -170,17 +151,32 @@ export function FullWindowView({
             includeSystemToggles
             onUpdateSettings={onUpdateSettings}
           />
-          <FProviderSettingsForm
-            customUrl={fProviderCustomUrl}
-            onSaveCustomUrl={onSetFProviderUrl}
+          <OptionalSettingForm
+            inputId="custom-f-provider-url"
+            label="Custom f-Provider URL (optional self-hosted nxapi-znca-api)"
+            inputType="url"
+            placeholder="https://your-znca-server.example/api/znca/f"
+            submitLabel="Save Provider URL"
+            value={fProviderCustomUrl}
+            activeHint={(val) => `Using custom f provider: ${val}`}
+            defaultHint="Default: imink primary with automatic nxapi-znca-api fallback."
+            onSave={onSetFProviderUrl}
           />
           <GracePeriodSettingsForm
             gracePeriodSec={gracePeriodSec}
             onSaveGracePeriodSec={onSetGracePeriodSec}
           />
-          <DiscordClientIdSettingsForm
-            discordClientId={discordClientId}
-            onSaveDiscordClientId={onSetDiscordClientId}
+          <OptionalSettingForm
+            inputId="discord-client-id"
+            label="Custom Discord Client ID (optional)"
+            inputType="text"
+            inputMode="numeric"
+            placeholder={DEFAULT_DISCORD_CLIENT_ID}
+            submitLabel="Save Client ID"
+            value={discordClientId}
+            activeHint={(val) => `Using custom Discord Client ID: ${val}`}
+            defaultHint={`Default: bundled nxrpc Client ID (${DEFAULT_DISCORD_CLIENT_ID}) with Switch / Switch 2 fallback assets.`}
+            onSave={onSetDiscordClientId}
           />
           {isAuthenticated && auth.errorMessage ? (
             <div className="fw-alert error" role="alert">

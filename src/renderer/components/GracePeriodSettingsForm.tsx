@@ -45,7 +45,7 @@ export function GracePeriodSettingsForm({
         </button>
       </div>
       <div className="fw-field-hint">
-        Default: 180s (3 minutes). Keeps Play Session and timer steady across brief Wi-Fi drops or Switch sleep breaks.
+        Default: 180s (3 minutes). Keeps your Play Session steady across brief Wi-Fi drops or Switch sleep breaks.
       </div>
     </form>
   );

@@ -62,8 +62,7 @@ export interface ActivityToggleSettings {
   launchAtLogin: boolean;
 }
 
-export interface PresencePreviewState {
-  mode: PreviewMode;
+export interface PresencePreviewBaseFields {
   targetName: string;
   platform: ConsolePlatform | null;
   gameName: string | null;
@@ -74,6 +73,10 @@ export interface PresencePreviewState {
   graceExpiresAtEpochMs?: number | null;
   syncedSecondsAgo: number;
   syncedAtEpochMs?: number | null;
+}
+
+export interface PresencePreviewState extends PresencePreviewBaseFields {
+  mode: PreviewMode;
   outgoingDiscordPayload: Record<string, unknown> | null;
 }
 

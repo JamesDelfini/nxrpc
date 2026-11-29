@@ -3,7 +3,7 @@ import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
 import { FriendAvatar } from './components/FriendAvatar';
 import { ActivityToggleList } from './components/ToggleSwitch';
-import { formatSanitizedFriendStatus, getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
+import { formatSanitizedPresence, getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
 
 interface PopoverViewProps {
   shellState: AppShellState;
@@ -105,8 +105,8 @@ export function PopoverView({
             <FriendAvatar name={target.profile.name} imageUri={target.profile.imageUri} size="sm" />
             <span className="vB-target-name">{target.profile.name}</span>
           </div>
-          <span className="vB-target-status">
-            {formatSanitizedFriendStatus(target.profile, { includeGameName: false })}
+          <span className="vB-target-presence">
+            {formatSanitizedPresence(target.profile, { includeGameName: false })}
           </span>
         </div>
       ) : null}

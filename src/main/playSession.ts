@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ConsolePlatform, SanitizedFriendEntry, SanitizedFriendGame } from '../shared/types';
-import type { SanitizedBasePresence } from './previewState';
+import { writeFileAtomicSync } from './atomicFile';
+import { createIdleBasePresence, type SanitizedBasePresence } from './previewState';
 import { DEFAULT_GRACE_PERIOD_SEC } from './settingsStore';
 
 export const PLAY_SESSION_FILENAME = 'play-session.json';
@@ -28,8 +29,8 @@ export interface PersistedPlaySession {
 }
 
 /**
- * Persists strictly active Play Session timer metadata (`targetNsaId`, `titleKey`, `startedAt`,
- * `lastSeenPlayingAt`) to disk without friend profile details or playtime history.
+ * Persists strictly active Play Session metadata (`targetNsaId`, `titleKey`, `startedAt`,
+ * `lastSeenPlayingAt`) to disk without profile details or playtime history.
  */
 export class PlaySessionStore {
   private readonly filePath: string;
@@ -69,17 +70,14 @@ export class PlaySessionStore {
     }
   }
 
-  save(session: PersistedPlaySession): void {
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    const tempPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+  save(playSession: PersistedPlaySession): void {
     const payload: PersistedPlaySession = {
-      targetNsaId: session.targetNsaId,
-      titleKey: session.titleKey,
-      startedAt: session.startedAt,
-      lastSeenPlayingAt: session.lastSeenPlayingAt,
+      targetNsaId: playSession.targetNsaId,
+      titleKey: playSession.titleKey,
+      startedAt: playSession.startedAt,
+      lastSeenPlayingAt: playSession.lastSeenPlayingAt,
     };
-    fs.writeFileSync(tempPath, JSON.stringify(payload, null, 2), 'utf8');
-    fs.renameSync(tempPath, this.filePath);
+    writeFileAtomicSync(this.filePath, JSON.stringify(payload, null, 2));
     this.hasFileOnDisk = true;
   }
 
@@ -90,6 +88,105 @@ export class PlaySessionStore {
     fs.rmSync(this.filePath, { force: true });
     this.hasFileOnDisk = false;
   }
+
+  /** Persists active playing metadata or clears disk state when no Play Session is active. */
+  syncActiveSession(playSession: ActivePlaySession | null): void {
+    if (!playSession) {
+      this.clear();
+      return;
+    }
+    if (playSession.graceExpiresAtMs === null) {
+      this.save({
+        targetNsaId: playSession.targetNsaId,
+        titleKey: playSession.titleKey,
+        startedAt: playSession.startedAtEpochMs,
+        lastSeenPlayingAt: playSession.lastSeenPlayingAtMs,
+      });
+    }
+  }
+}
+
+/** Updates a non-idle base presence mode to match current Discord IPC connectivity. */
+export function resolveActiveBaseFromDiscord(
+  playSession: ActivePlaySession | null,
+  base: SanitizedBasePresence,
+  discordConnected: boolean,
+): SanitizedBasePresence {
+  if (!playSession || playSession.isRestoredCandidate) {
+    return base;
+  }
+  const onlineMode = playSession.graceExpiresAtMs !== null ? 'grace' : 'live';
+  return {
+    ...base,
+    baseMode: discordConnected ? onlineMode : 'discord_offline',
+  };
+}
+
+/** Returns whether an active Play Session is currently inside a Grace Period countdown. */
+export function isPlaySessionInGrace(playSession: ActivePlaySession | null): boolean {
+  return playSession !== null && playSession.graceExpiresAtMs !== null;
+}
+
+/** Returns remaining milliseconds before Grace Period expiry, or null when not in Grace Period. */
+export function getGraceTimerDelayMs(
+  playSession: ActivePlaySession | null,
+  nowMs: number,
+): number | null {
+  if (!playSession || playSession.graceExpiresAtMs === null) {
+    return null;
+  }
+  return Math.max(0, playSession.graceExpiresAtMs - nowMs);
+}
+
+/** Recomputes Grace Period expiry after the user updates `gracePeriodSec` while in Grace Period. */
+export function recomputeActiveGracePeriod(
+  playSession: ActivePlaySession | null,
+  base: SanitizedBasePresence,
+  nowMs: number,
+  gracePeriodMs: number,
+): { playSession: ActivePlaySession | null; base: SanitizedBasePresence; expired: boolean } {
+  if (!playSession || playSession.graceStartedAtMs === null) {
+    return { playSession, base, expired: false };
+  }
+  const nextExpiresAt = playSession.graceStartedAtMs + gracePeriodMs;
+  if (gracePeriodMs <= 0 || nowMs >= nextExpiresAt) {
+    return { playSession: null, base, expired: true };
+  }
+  return {
+    playSession: { ...playSession, graceExpiresAtMs: nextExpiresAt },
+    base: {
+      ...base,
+      graceRemainingSec: Math.max(0, Math.ceil((nextExpiresAt - nowMs) / 1000)),
+      graceExpiresAtEpochMs: nextExpiresAt,
+    },
+    expired: false,
+  };
+}
+
+/** Projects the live Play Session countdown and sync age onto a sanitized preview base record. */
+export function buildPreviewBaseSnapshot(
+  playSession: ActivePlaySession | null,
+  base: SanitizedBasePresence,
+  nowMs: number,
+  lastSyncAtMs: number | null,
+): SanitizedBasePresence {
+  const hasVisibleGrace = playSession !== null && !playSession.isRestoredCandidate;
+  const graceExpiresAtEpochMs = hasVisibleGrace
+    ? (playSession.graceExpiresAtMs ?? base.graceExpiresAtEpochMs ?? null)
+    : (base.graceExpiresAtEpochMs ?? null);
+  const graceRemainingSec =
+    hasVisibleGrace && playSession.graceExpiresAtMs != null
+      ? Math.max(0, Math.ceil((playSession.graceExpiresAtMs - nowMs) / 1000))
+      : base.graceRemainingSec;
+
+  return {
+    ...base,
+    graceRemainingSec,
+    graceExpiresAtEpochMs,
+    syncedSecondsAgo:
+      lastSyncAtMs !== null ? Math.max(0, Math.floor((nowMs - lastSyncAtMs) / 1000)) : base.syncedSecondsAgo,
+    syncedAtEpochMs: lastSyncAtMs,
+  };
 }
 
 /**
@@ -134,32 +231,13 @@ export interface TargetPresenceEvaluation {
   base: SanitizedBasePresence;
 }
 
-/** Builds an idle sanitized presence state for a Target Profile. */
-export function createIdleTargetBase(
-  targetName: string,
-  platform: ConsolePlatform | null = null,
-): SanitizedBasePresence {
-  return {
-    baseMode: 'idle',
-    targetName,
-    platform,
-    gameName: null,
-    sysDescription: null,
-    imageUri: null,
-    startedAtEpochMs: null,
-    graceRemainingSec: null,
-    graceExpiresAtEpochMs: null,
-    syncedSecondsAgo: 0,
-  };
-}
-
 /**
  * Evaluates a sanitized Target Profile friend entry against the current Play Session
  * and configurable Grace Period, returning the updated Play Session and base presence state.
  */
 export function evaluateTargetPresence(
   target: SanitizedFriendEntry | null,
-  currentSession: ActivePlaySession | null,
+  currentPlaySession: ActivePlaySession | null,
   nowMs: number,
   discordConnected: boolean,
   gracePeriodMs: number = DEFAULT_GRACE_PERIOD_SEC * 1000,
@@ -167,40 +245,44 @@ export function evaluateTargetPresence(
   if (!target) {
     return {
       session: null,
-      base: createIdleTargetBase('Target Profile', null),
+      base: createIdleBasePresence(),
     };
   }
 
   const game = target.presence.state === 'PLAYING' ? target.presence.game : null;
   if (!game) {
-    if (currentSession !== null && currentSession.targetNsaId === target.nsaId && gracePeriodMs > 0) {
-      const graceStartedAtMs = currentSession.graceStartedAtMs ?? nowMs;
-      const graceExpiresAtMs = currentSession.graceExpiresAtMs ?? graceStartedAtMs + gracePeriodMs;
+    if (
+      currentPlaySession !== null &&
+      currentPlaySession.targetNsaId === target.nsaId &&
+      gracePeriodMs > 0
+    ) {
+      const graceStartedAtMs = currentPlaySession.graceStartedAtMs ?? nowMs;
+      const graceExpiresAtMs = currentPlaySession.graceExpiresAtMs ?? graceStartedAtMs + gracePeriodMs;
       if (nowMs < graceExpiresAtMs) {
-        if (currentSession.isRestoredCandidate) {
+        if (currentPlaySession.isRestoredCandidate) {
           return {
             session: {
-              ...currentSession,
+              ...currentPlaySession,
               graceStartedAtMs,
               graceExpiresAtMs,
             },
-            base: createIdleTargetBase(target.name, target.presence.platform),
+            base: createIdleBasePresence(target.name, target.presence.platform),
           };
         }
         return {
           session: {
-            ...currentSession,
+            ...currentPlaySession,
             graceStartedAtMs,
             graceExpiresAtMs,
           },
           base: {
             baseMode: discordConnected ? 'grace' : 'discord_offline',
             targetName: target.name,
-            platform: currentSession.platform ?? target.presence.platform,
-            gameName: currentSession.gameName,
-            sysDescription: currentSession.sysDescription,
-            imageUri: currentSession.imageUri,
-            startedAtEpochMs: currentSession.startedAtEpochMs,
+            platform: currentPlaySession.platform ?? target.presence.platform,
+            gameName: currentPlaySession.gameName,
+            sysDescription: currentPlaySession.sysDescription,
+            imageUri: currentPlaySession.imageUri,
+            startedAtEpochMs: currentPlaySession.startedAtEpochMs,
             graceRemainingSec: Math.max(0, Math.ceil((graceExpiresAtMs - nowMs) / 1000)),
             graceExpiresAtEpochMs: graceExpiresAtMs,
             syncedSecondsAgo: 0,
@@ -211,20 +293,20 @@ export function evaluateTargetPresence(
 
     return {
       session: null,
-      base: createIdleTargetBase(target.name, target.presence.platform),
+      base: createIdleBasePresence(target.name, target.presence.platform),
     };
   }
 
   const titleKey = getTitleKey(game);
   const withinGrace =
-    currentSession !== null &&
-    (currentSession.graceExpiresAtMs === null || nowMs < currentSession.graceExpiresAtMs);
+    currentPlaySession !== null &&
+    (currentPlaySession.graceExpiresAtMs === null || nowMs < currentPlaySession.graceExpiresAtMs);
   const preserveExisting =
     withinGrace &&
-    currentSession.targetNsaId === target.nsaId &&
-    currentSession.titleKey === titleKey;
+    currentPlaySession.targetNsaId === target.nsaId &&
+    currentPlaySession.titleKey === titleKey;
 
-  const startedAtEpochMs = preserveExisting ? currentSession.startedAtEpochMs : nowMs;
+  const startedAtEpochMs = preserveExisting ? currentPlaySession.startedAtEpochMs : nowMs;
 
   return {
     session: {

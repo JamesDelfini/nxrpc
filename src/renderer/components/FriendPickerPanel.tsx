@@ -1,5 +1,5 @@
 import type { FriendPickerState, TargetProfileState } from '../../shared/types';
-import { formatSanitizedFriendStatus } from '../utils/format';
+import { formatSanitizedPresence } from '../utils/format';
 import { FriendAvatar } from './FriendAvatar';
 
 interface FriendPickerPanelProps {
@@ -45,7 +45,7 @@ export function FriendPickerPanel({
 
       {target.notFoundOnFriendList ? (
         <div className="fw-alert warning" role="alert">
-          Target Profile not found on friend list. Select another friend or refresh after re-adding.
+          Target Profile not found on friend list. Select another profile or refresh after re-adding.
         </div>
       ) : null}
 
@@ -60,8 +60,8 @@ export function FriendPickerPanel({
           <div className="fw-empty-title">No friends found on this Watcher Account</div>
           <ol className="fw-checklist">
             <li>Confirm your Watcher Account is linked to a Nintendo Switch profile once.</li>
-            <li>Add your main Switch (Target Profile) as a friend and accept the request.</li>
-            <li>Click Refresh below once your Switch profile appears on the friend list.</li>
+            <li>Add your Target Profile as a friend and accept the request.</li>
+            <li>Click Refresh below once your Target Profile appears on the friend list.</li>
           </ol>
           <button
             type="button"
@@ -74,20 +74,20 @@ export function FriendPickerPanel({
         </div>
       ) : (
         <div className="fw-friend-list" data-testid="friend-picker-list" role="list">
-          {friends.items.map((friend) => {
-            const isSelected = friend.nsaId === target.selectedNsaId;
+          {friends.items.map((profile) => {
+            const isSelected = profile.nsaId === target.selectedNsaId;
             return (
-              <div key={friend.nsaId} role="listitem">
+              <div key={profile.nsaId} role="listitem">
                 <button
                   type="button"
                   aria-pressed={isSelected}
                   className={`fw-friend-item ${isSelected ? 'selected' : ''}`}
-                  onClick={() => onSelectTargetProfile(friend.nsaId)}
+                  onClick={() => onSelectTargetProfile(profile.nsaId)}
                 >
-                  <FriendAvatar name={friend.name} imageUri={friend.imageUri} />
+                  <FriendAvatar name={profile.name} imageUri={profile.imageUri} />
                   <div className="fw-friend-meta">
-                    <div className="fw-friend-name">{friend.name}</div>
-                    <div className="fw-friend-status">{formatSanitizedFriendStatus(friend)}</div>
+                    <div className="fw-friend-name">{profile.name}</div>
+                    <div className="fw-friend-status">{formatSanitizedPresence(profile)}</div>
                   </div>
                   <span className={`state-badge ${isSelected ? 'live' : ''}`}>
                     {isSelected ? 'Selected' : 'Select'}

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FProviderKind, WatcherAccountSummary } from '../shared/types';
+import { writeFileAtomic } from './atomicFile';
 import type { HostSafeStorage } from './electronHost';
 
 export const VAULT_FILENAME = 'auth-session.vault';
@@ -19,14 +20,6 @@ export type VaultLoadResult =
   | { status: 'loaded'; secrets: PersistedAuthSession }
   | { status: 'encryption_unavailable' }
   | { status: 'decryption_failed' };
-
-/** Writes an encrypted payload atomically to disk with owner-only permissions. */
-async function writeFileAtomically(filePath: string, data: Buffer): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tempPath, data, { mode: 0o600 });
-  await fs.rename(tempPath, filePath);
-}
 
 function parsePersistedSession(jsonText: string): PersistedAuthSession | null {
   try {
@@ -116,7 +109,7 @@ export class TokenVault {
 
     if (decrypted.shouldReEncrypt) {
       const reEncrypted = await this.safeStorage.encryptStringAsync(decrypted.result);
-      await writeFileAtomically(this.vaultPath, reEncrypted);
+      await writeFileAtomic(this.vaultPath, reEncrypted, { mode: 0o600 });
     }
 
     return { status: 'loaded', secrets };
@@ -127,7 +120,7 @@ export class TokenVault {
       throw new Error('Async Keychain encryption is unavailable; refusing plaintext storage.');
     }
     const encrypted = await this.safeStorage.encryptStringAsync(JSON.stringify(secrets));
-    await writeFileAtomically(this.vaultPath, encrypted);
+    await writeFileAtomic(this.vaultPath, encrypted, { mode: 0o600 });
   }
 
   async clear(): Promise<void> {

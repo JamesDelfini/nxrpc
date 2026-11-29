@@ -1,10 +1,9 @@
-import type { ActivityToggleSettings, AppShellState, PreviewMode } from './types';
+import type { ActivityToggleSettings, AppShellState } from './types';
 
 export const IPC_CHANNELS = {
   GET_SHELL_STATE: 'nxrpc:get-shell-state',
   UPDATE_SETTINGS: 'nxrpc:update-settings',
   POLL_NOW: 'nxrpc:poll-now',
-  SET_PREVIEW_STUB_MODE: 'nxrpc:set-preview-stub-mode',
   START_OAUTH_WINDOW: 'nxrpc:start-oauth-window',
   OPEN_OAUTH_SYSTEM_BROWSER: 'nxrpc:open-oauth-system-browser',
   SUBMIT_OAUTH_REDIRECT_URL: 'nxrpc:submit-oauth-redirect-url',
@@ -25,7 +24,6 @@ export interface NxrpcApi {
   getShellState: () => Promise<AppShellState>;
   updateSettings: (patch: Partial<ActivityToggleSettings>) => Promise<AppShellState>;
   pollNow: () => Promise<AppShellState>;
-  setPreviewStubMode: (mode: PreviewMode) => Promise<AppShellState>;
   startOAuthWindow: () => Promise<AppShellState>;
   openOAuthSystemBrowser: () => Promise<AppShellState>;
   submitOAuthRedirectUrl: (redirectUrl: string) => Promise<AppShellState>;

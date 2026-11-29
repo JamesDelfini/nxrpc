@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import type { App, BrowserWindow } from 'electron';
 import type { AppWindowKind } from '../shared/types';
 import type { AppRuntime } from './appRuntime';
+import { writeFileAtomicSync } from './atomicFile';
 import type { HostWindowOptions, TemplateImageRepresentation } from './electronHost';
 import type { SmokeHostObserver } from './electronHostAdapter';
 
@@ -54,10 +54,7 @@ export function createSmokeObserverCollector(): SmokeObserverCollector {
 }
 
 function writeReportAtomic(reportPath: string, payload: Record<string, unknown>): void {
-  fs.mkdirSync(path.dirname(reportPath), { recursive: true });
-  const tmpPath = `${reportPath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
-  fs.renameSync(tmpPath, reportPath);
+  writeFileAtomicSync(reportPath, JSON.stringify(payload, null, 2));
 }
 
 /**
@@ -87,6 +84,7 @@ export async function startSmokeVerificationHarness(options: {
       const hasProcess = typeof process !== 'undefined';
       const hasRequire = typeof require !== 'undefined';
       const hasBridge = typeof window.nxrpc === 'object' && typeof window.nxrpc.getShellState === 'function';
+      const hasPreviewStubBridge = typeof window.nxrpc?.setPreviewStubMode !== 'undefined';
       const initial = await window.nxrpc.getShellState();
       const updated = await window.nxrpc.updateSettings({ publishRpc: false, showInDock: true, launchAtLogin: false });
       const graceUpdated = await window.nxrpc.setGracePeriodSec(120);
@@ -100,7 +98,10 @@ export async function startSmokeVerificationHarness(options: {
         hasProcess,
         hasRequire,
         hasBridge,
+        hasPreviewStubBridge,
         initialAuthStatus: initial.auth.status,
+        initialPreviewMode: initial.preview.mode,
+        initialGameName: initial.preview.gameName,
         initialGracePeriodSec: initial.gracePeriodSec,
         updatedPublishRpc: updated.settings.publishRpc,
         updatedShowInDock: updated.settings.showInDock,

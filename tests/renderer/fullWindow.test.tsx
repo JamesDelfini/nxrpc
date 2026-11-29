@@ -1,205 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
-import type { NxrpcApi } from '../../src/shared/ipc';
-import type { ActivityToggleSettings, AppShellState, PresencePreviewState, PreviewMode } from '../../src/shared/types';
-
-function makeShellState(mode: PreviewMode): AppShellState {
-  const baseNow = 1_700_000_000_000;
-  const settings: ActivityToggleSettings = {
-    publishRpc: mode !== 'paused',
-    showSysDescription: true,
-    showConsoleBadge: true,
-    showInDock: false,
-    launchAtLogin: false,
-  };
-
-  const previews: Record<PreviewMode, PresencePreviewState> = {
-    live: {
-      mode: 'live',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: 'Mario Kart World',
-      sysDescription: 'Online Knockout Tour · 24 Players',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 90_000,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 6,
-      outgoingDiscordPayload: {
-        details: 'Mario Kart World',
-        state: 'Online Knockout Tour · 24 Players',
-        large_image: 'switch2_default',
-        status_display_type: 'Details',
-      },
-    },
-    grace: {
-      mode: 'grace',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: 'Mario Kart World',
-      sysDescription: 'Online Knockout Tour · 24 Players',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 90_000,
-      graceRemainingSec: 138,
-      syncedSecondsAgo: 10,
-      outgoingDiscordPayload: {
-        details: 'Mario Kart World',
-        status_display_type: 'Details',
-      },
-    },
-    discord_offline: {
-      mode: 'discord_offline',
-      targetName: 'Main Switch',
-      platform: 'Switch',
-      gameName: 'The Legend of Zelda: Tears of the Kingdom',
-      sysDescription: 'Exploring Hyrule',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 300_000,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 4,
-      outgoingDiscordPayload: {
-        queuedForDiscordReconnect: {
-          details: 'The Legend of Zelda: Tears of the Kingdom',
-        },
-      },
-    },
-    paused: {
-      mode: 'paused',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: 'Mario Kart World',
-      sysDescription: 'Online Knockout Tour · 24 Players',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 90_000,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 3,
-      outgoingDiscordPayload: null,
-    },
-    idle: {
-      mode: 'idle',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: null,
-      sysDescription: null,
-      imageUri: null,
-      startedAtEpochMs: null,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 12,
-      outgoingDiscordPayload: null,
-    },
-  };
-
-  return {
-    preview: previews[mode],
-    settings,
-    auth: {
-      status: 'authenticated',
-      hasSessionToken: true,
-      pendingSystemBrowserUrl: false,
-      activeFProvider: 'imink',
-      watcherAccount: { country: 'US', language: 'en-US', displayName: 'Watcher' },
-      errorMessage: null,
-      reauthPrompt: null,
-    },
-    target: {
-      selectedNsaId: null,
-      profile: null,
-      snapshot: null,
-      notFoundOnFriendList: false,
-    },
-    friends: {
-      status: 'idle',
-      items: [],
-      lastFetchedAtMs: null,
-      errorMessage: null,
-    },
-    polling: {
-      status: 'idle',
-      intervalSec: null,
-      consecutiveFailures: 0,
-      nextPollAtMs: null,
-      backoffUntilMs: null,
-      errorMessage: null,
-    },
-    gracePeriodSec: 180,
-    fProviderCustomUrl: null,
-    discordClientId: null,
-    popoverVisible: false,
-    fullWindowVisible: true,
-  };
-}
-
-function installFullStubBridge(initialMode: PreviewMode = 'live', overrides: Partial<AppShellState> = {}) {
-  let state: AppShellState = { ...makeShellState(initialMode), ...overrides };
-  const listeners = new Set<(next: AppShellState) => void>();
-
-  const api: NxrpcApi = {
-    getShellState: vi.fn(async () => state),
-    updateSettings: vi.fn(async (patch) => {
-      state = {
-        ...state,
-        settings: { ...state.settings, ...patch },
-      };
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    pollNow: vi.fn(async () => {
-      state = {
-        ...state,
-        preview: { ...state.preview, syncedSecondsAgo: 0 },
-      };
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    setPreviewStubMode: vi.fn(async (mode) => {
-      state = makeShellState(mode);
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    startOAuthWindow: vi.fn(async () => state),
-    openOAuthSystemBrowser: vi.fn(async () => state),
-    submitOAuthRedirectUrl: vi.fn(async () => state),
-    retryAuthSession: vi.fn(async () => state),
-    signOut: vi.fn(async () => state),
-    setFProviderUrl: vi.fn(async (url) => {
-      state = { ...state, fProviderCustomUrl: url };
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    setDiscordClientId: vi.fn(async (clientId) => {
-      state = { ...state, discordClientId: clientId };
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    setGracePeriodSec: vi.fn(async (seconds) => {
-      state = { ...state, gracePeriodSec: seconds };
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    refreshFriendList: vi.fn(async () => state),
-    selectTargetProfile: vi.fn(async () => state),
-    openFullWindow: vi.fn(async () => {}),
-    hidePopover: vi.fn(async () => {}),
-    quit: vi.fn(async () => {}),
-    subscribe: vi.fn((listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    }),
-  };
-
-  window.nxrpc = api;
-  return {
-    api,
-    pushState: (next: AppShellState) => {
-      state = next;
-      for (const fn of listeners) fn(next);
-    },
-  };
-}
+import type { ActivityToggleSettings, PreviewMode } from '../../src/shared/types';
+import { installNxrpcBridge, makeAppShellState, makePreviewSnapshot } from './helpers/nxrpcBridge';
 
 describe('Full Window shell via window.nxrpc seam', () => {
   afterEach(() => {
@@ -207,13 +12,14 @@ describe('Full Window shell via window.nxrpc seam', () => {
     vi.useRealTimers();
   });
 
-  it('renders Live Discord Preview across all 5 PreviewModes, expands Raw RPC Payload drawer, and toggles Show in Dock', async () => {
+  it('renders Live Discord Preview across all 5 PreviewModes pushed via window.nxrpc, expands Raw RPC Payload drawer, has no Preview Mode Stub controls, and toggles Show in Dock', async () => {
     const user = userEvent.setup();
-    const { api } = installFullStubBridge('live');
+    const { api, publish } = installNxrpcBridge(makeAppShellState('live'));
 
     const { container } = render(<App view="full" />);
 
     expect(await screen.findByRole('heading', { name: 'Live Discord Preview' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /Preview Mode Stub/i })).not.toBeInTheDocument();
     expect(screen.getByText('Mario Kart World')).toBeInTheDocument();
     expect(screen.getByText('Live on Discord')).toBeInTheDocument();
 
@@ -222,21 +28,26 @@ describe('Full Window shell via window.nxrpc seam', () => {
     await user.click(drawerBtn);
     expect(drawerBtn).toHaveAttribute('aria-expanded', 'true');
     const payloadCode = screen.getByTestId('raw-rpc-payload');
+    expect(payloadCode).toHaveTextContent('"type": 0');
+    expect(payloadCode).toHaveTextContent('"status_display_type": 2');
     expect(payloadCode).toHaveTextContent('"details": "Mario Kart World"');
+    expect(payloadCode).toHaveTextContent('"assets":');
+    expect(payloadCode).toHaveTextContent('"large_image": "switch2_default"');
     expect(payloadCode.textContent).not.toContain('totalPlayTime');
     expect(payloadCode.textContent).not.toContain('firstPlayedAt');
 
-    const modeButtons: Array<[RegExp, PreviewMode, string]> = [
-      [/^Grace Period$/i, 'grace', 'Grace · 02:18'],
-      [/^Discord Offline$/i, 'discord_offline', 'Discord Offline'],
-      [/^RPC Paused$/i, 'paused', 'Paused'],
-      [/^Idle$/i, 'idle', 'Idle'],
-      [/^Live$/i, 'live', 'Live on Discord'],
+    const modeTransitions: Array<[PreviewMode, string]> = [
+      ['grace', 'Grace · 02:18'],
+      ['discord_offline', 'Discord Offline'],
+      ['paused', 'Paused'],
+      ['idle', 'Idle'],
+      ['live', 'Live on Discord'],
     ];
 
-    for (const [label, mode, expectedBadge] of modeButtons) {
-      await user.click(screen.getByRole('button', { name: label }));
-      expect(api.setPreviewStubMode).toHaveBeenCalledWith(mode);
+    for (const [mode, expectedBadge] of modeTransitions) {
+      await act(async () => {
+        publish(makeAppShellState(mode));
+      });
       expect(screen.getByRole('status')).toHaveTextContent(expectedBadge);
     }
 
@@ -250,22 +61,25 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(container.textContent).not.toContain('firstPlayedAt');
   });
 
-  it('ticks local 1-second elapsed timer and Grace countdown in Full Window, shows backoff/missing-target banners, and configures Grace Period', async () => {
+  it('ticks 1-second Play Session elapsed clock and Grace Period countdown in Full Window, shows backoff/paused/missing Target Profile banners, and configures Grace Period', async () => {
     vi.useFakeTimers();
     const baseNow = 1_700_000_000_000;
     vi.setSystemTime(baseNow);
 
-    const initial = makeShellState('grace');
-    initial.preview = {
-      ...initial.preview,
-      startedAtEpochMs: baseNow - 90_000, // 01:30
-      graceRemainingSec: 180,
-      graceExpiresAtEpochMs: baseNow + 180_000,
-      syncedSecondsAgo: 0,
-      syncedAtEpochMs: baseNow,
-    };
+    const initial = makeAppShellState('grace', {
+      preview: makePreviewSnapshot('grace', {
+        baseNow,
+        overrides: {
+          startedAtEpochMs: baseNow - 90_000, // 01:30
+          graceRemainingSec: 180,
+          graceExpiresAtEpochMs: baseNow + 180_000,
+          syncedSecondsAgo: 0,
+          syncedAtEpochMs: baseNow,
+        },
+      }),
+    });
 
-    const { api, pushState } = installFullStubBridge('grace', initial);
+    const { api, publish } = installNxrpcBridge(initial);
     const { container } = render(<App view="full" />);
     await act(async () => {});
 
@@ -279,8 +93,8 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Grace · 02:59');
 
     await act(async () => {
-      pushState({
-        ...makeShellState('live'),
+      publish({
+        ...makeAppShellState('live'),
         polling: {
           status: 'backoff',
           intervalSec: 120,
@@ -300,6 +114,31 @@ describe('Full Window shell via window.nxrpc seam', () => {
 
     expect(screen.getByTestId('polling-status-banner')).toHaveTextContent(/HTTP 503.*Retrying in 120s/i);
     expect(screen.getAllByText(/Target Profile not found on friend list/i).length).toBeGreaterThanOrEqual(1);
+
+    await act(async () => {
+      publish({
+        ...makeAppShellState('live'),
+        polling: {
+          status: 'paused',
+          intervalSec: null,
+          consecutiveFailures: 0,
+          nextPollAtMs: null,
+          backoffUntilMs: null,
+          errorMessage:
+            'Polling paused: NSO app version mismatch or f-provider attestation error (Coral status 9403). Your session_token is preserved.',
+        },
+        friends: {
+          status: 'error',
+          items: [],
+          lastFetchedAtMs: baseNow,
+          errorMessage:
+            'Polling paused: NSO app version mismatch or f-provider attestation error (Coral status 9403). Your session_token is preserved.',
+        },
+      });
+    });
+
+    expect(screen.getAllByText(/Coral status 9403/i)).toHaveLength(1);
+    expect(screen.getByTestId('polling-status-banner')).toHaveTextContent(/Coral status 9403/i);
 
     vi.useRealTimers();
     const user = userEvent.setup();
@@ -323,93 +162,53 @@ describe('Full Window shell via window.nxrpc seam', () => {
       if (!settings.publishRpc || mode === 'paused' || mode === 'idle') {
         return null;
       }
-      const base: Record<string, unknown> = {
-        details: 'Mario Kart World',
+      const assets: Record<string, string> = {
         large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
         large_text: 'Mario Kart World',
+      };
+      if (settings.showConsoleBadge) {
+        assets.small_image = 'badge_switch_2';
+        assets.small_text = 'Nintendo Switch 2';
+      }
+      const base: Record<string, unknown> = {
+        type: 0,
+        status_display_type: 2,
+        details: 'Mario Kart World',
         timestamps: { start: Math.floor((baseNow - 90_000) / 1000) },
-        status_display_type: 'Details',
+        assets,
       };
       if (settings.showSysDescription) {
         base.state = 'Online Knockout Tour · 24 Players';
       }
-      if (settings.showConsoleBadge) {
-        base.small_image = 'badge_switch_2';
-        base.small_text = 'Nintendo Switch 2';
-      }
       return mode === 'discord_offline' ? { queuedForDiscordReconnect: base } : base;
     };
 
-    const initial = makeShellState('live');
-    initial.preview = {
-      ...initial.preview,
-      imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
-      outgoingDiscordPayload: buildPayloadForState('live', initial.settings),
-    };
+    const initial = makeAppShellState('live', {
+      preview: makePreviewSnapshot('live', {
+        baseNow,
+        overrides: {
+          imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+          outgoingDiscordPayload: buildPayloadForState('live', makeAppShellState('live').settings),
+        },
+      }),
+    });
 
-    let currentState = initial;
-    const listeners = new Set<(next: AppShellState) => void>();
-    const emit = (next: AppShellState) => {
-      currentState = next;
-      for (const fn of listeners) fn(next);
-    };
-
-    const api: NxrpcApi = {
-      getShellState: vi.fn(async () => currentState),
-      updateSettings: vi.fn(async (patch) => {
-        const nextSettings = { ...currentState.settings, ...patch };
-        const baseMode = currentState.preview.mode === 'paused' ? 'live' : currentState.preview.mode;
+    const { api, publish, getState } = installNxrpcBridge(initial, {
+      updateSettings: (curr, patch) => {
+        const nextSettings = { ...curr.settings, ...patch };
+        const baseMode = curr.preview.mode === 'paused' ? 'live' : curr.preview.mode;
         const nextMode: PreviewMode = !nextSettings.publishRpc ? 'paused' : baseMode;
-        emit({
-          ...currentState,
+        return {
+          ...curr,
           settings: nextSettings,
           preview: {
-            ...currentState.preview,
+            ...curr.preview,
             mode: nextMode,
             outgoingDiscordPayload: buildPayloadForState(nextMode, nextSettings),
           },
-        });
-        return currentState;
-      }),
-      pollNow: vi.fn(async () => currentState),
-      setPreviewStubMode: vi.fn(async (mode) => {
-        const nextBase = makeShellState(mode);
-        const nextSettings = { ...currentState.settings, publishRpc: mode !== 'paused' };
-        emit({
-          ...nextBase,
-          settings: nextSettings,
-          discordClientId: currentState.discordClientId,
-          preview: {
-            ...nextBase.preview,
-            outgoingDiscordPayload: buildPayloadForState(mode, nextSettings),
-          },
-        });
-        return currentState;
-      }),
-      startOAuthWindow: vi.fn(async () => currentState),
-      openOAuthSystemBrowser: vi.fn(async () => currentState),
-      submitOAuthRedirectUrl: vi.fn(async () => currentState),
-      retryAuthSession: vi.fn(async () => currentState),
-      signOut: vi.fn(async () => currentState),
-      setFProviderUrl: vi.fn(async () => currentState),
-      setDiscordClientId: vi.fn(async (clientId) => {
-        emit({ ...currentState, discordClientId: clientId });
-        return currentState;
-      }),
-      setGracePeriodSec: vi.fn(async () => currentState),
-      refreshFriendList: vi.fn(async () => currentState),
-      selectTargetProfile: vi.fn(async () => currentState),
-      openFullWindow: vi.fn(async () => {}),
-      hidePopover: vi.fn(async () => {}),
-      quit: vi.fn(async () => {}),
-      subscribe: vi.fn((listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
         };
-      }),
-    };
-    window.nxrpc = api;
+      },
+    });
 
     render(
       <div>
@@ -422,7 +221,6 @@ describe('Full Window shell via window.nxrpc seam', () => {
       </div>,
     );
 
-    const { within } = await import('@testing-library/react');
     const popoverScope = within(screen.getByTestId('popover-mount'));
     const fullScope = within(screen.getByTestId('full-mount'));
 
@@ -431,6 +229,8 @@ describe('Full Window shell via window.nxrpc seam', () => {
 
     // Open Raw RPC Payload drawer in Full Window
     await user.click(fullScope.getByRole('button', { name: /Raw RPC Payload/i }));
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"type": 0');
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"status_display_type": 2');
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"state": "Online Knockout Tour · 24 Players"');
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"small_image": "badge_switch_2"');
 
@@ -459,19 +259,32 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(fullScope.getByRole('status')).toHaveTextContent('Live on Discord');
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"details": "Mario Kart World"');
 
-    // Switch through Grace Period, Discord Offline, and Idle -> both views mirror state & drawer never contains playtime
-    await user.click(fullScope.getByRole('button', { name: /^Discord Offline$/i }));
-    expect(popoverScope.getByText('Discord Offline')).toBeInTheDocument();
-    expect(fullScope.getByRole('status')).toHaveTextContent('Discord Offline');
-    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"queuedForDiscordReconnect"');
+    // Mirror Discord Offline, Grace Period, and Idle snapshots pushed over window.nxrpc
+    for (const [mode, badge] of [
+      ['discord_offline', 'Discord Offline'],
+      ['grace', 'Grace · 02:18'],
+      ['idle', 'Idle'],
+    ] as const) {
+      await act(async () => {
+        const curr = getState();
+        const nextBase = makeAppShellState(mode, { preview: makePreviewSnapshot(mode, { baseNow }) });
+        publish({
+          ...nextBase,
+          settings: curr.settings,
+          discordClientId: curr.discordClientId,
+          preview: {
+            ...nextBase.preview,
+            outgoingDiscordPayload: buildPayloadForState(mode, curr.settings),
+          },
+        });
+      });
+      expect(popoverScope.getByText(badge)).toBeInTheDocument();
+      expect(fullScope.getByRole('status')).toHaveTextContent(badge);
+      if (mode === 'discord_offline') {
+        expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"queuedForDiscordReconnect"');
+      }
+    }
 
-    await user.click(fullScope.getByRole('button', { name: /^Grace Period$/i }));
-    expect(popoverScope.getByText('Grace · 02:18')).toBeInTheDocument();
-    expect(fullScope.getByRole('status')).toHaveTextContent('Grace · 02:18');
-
-    await user.click(fullScope.getByRole('button', { name: /^Idle$/i }));
-    expect(popoverScope.getByText('Idle')).toBeInTheDocument();
-    expect(fullScope.getByRole('status')).toHaveTextContent('Idle');
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('null // No activity published to Discord');
 
     // Configure Custom Discord Client ID and reset to bundled default
@@ -488,11 +301,13 @@ describe('Full Window shell via window.nxrpc seam', () => {
 
   it('renders and saves all macOS Full Window Settings (Show in Dock, Launch at Login, Grace Period, Custom f-Provider URL, Custom Discord Client ID) without exposing system toggles in Popover', async () => {
     const user = userEvent.setup();
-    const { api } = installFullStubBridge('live', {
-      fProviderCustomUrl: null,
-      gracePeriodSec: 180,
-      discordClientId: null,
-    });
+    const { api } = installNxrpcBridge(
+      makeAppShellState('live', {
+        fProviderCustomUrl: null,
+        gracePeriodSec: 180,
+        discordClientId: null,
+      }),
+    );
 
     render(
       <div>
@@ -505,7 +320,6 @@ describe('Full Window shell via window.nxrpc seam', () => {
       </div>,
     );
 
-    const { within } = await import('@testing-library/react');
     const popoverScope = within(screen.getByTestId('popover-scope'));
     const fullScope = within(screen.getByTestId('full-scope'));
 

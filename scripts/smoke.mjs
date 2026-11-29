@@ -155,7 +155,10 @@ async function main() {
     assert.equal(fw.hasProcess, false, 'Full Window must not expose Node process');
     assert.equal(fw.hasRequire, false, 'Full Window must not expose Node require');
     assert.equal(fw.hasBridge, true, 'Full Window must expose window.nxrpc contextBridge API');
+    assert.equal(fw.hasPreviewStubBridge, false, 'Full Window must not expose Preview Mode Stub bridge');
     assert.equal(fw.initialAuthStatus, 'unauthenticated');
+    assert.equal(fw.initialPreviewMode, 'idle');
+    assert.equal(fw.initialGameName, null);
     assert.equal(fw.initialGracePeriodSec, 180);
     assert.equal(fw.updatedPublishRpc, false);
     assert.equal(fw.updatedShowInDock, true);

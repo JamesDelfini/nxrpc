@@ -1,84 +1,31 @@
 import type {
   ActivityToggleSettings,
   ConsolePlatform,
+  PresencePreviewBaseFields,
   PresencePreviewState,
   PreviewMode,
 } from '../shared/types';
-import type { DiscordActivityInput } from './discordTransport';
+import { toDiscordIpcActivityJson, type DiscordActivityInput } from './discordTransport';
 
-export interface SanitizedBasePresence {
+export interface SanitizedBasePresence extends PresencePreviewBaseFields {
   baseMode: Exclude<PreviewMode, 'paused'>;
-  targetName: string;
-  platform: ConsolePlatform | null;
-  gameName: string | null;
-  sysDescription: string | null;
-  imageUri: string | null;
-  startedAtEpochMs: number | null;
-  graceRemainingSec: number | null;
-  graceExpiresAtEpochMs?: number | null;
-  syncedSecondsAgo: number;
-  syncedAtEpochMs?: number | null;
 }
 
-const VALID_MODES = new Set<PreviewMode>(['live', 'grace', 'discord_offline', 'paused', 'idle']);
-
-function asStringOrNull(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function asNumberOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function asPlatform(value: unknown): ConsolePlatform | null {
-  return value === 'Switch' || value === 'Switch 2' ? value : null;
-}
-
-export function createDefaultBasePresence(nowMs: number): SanitizedBasePresence {
+export function createIdleBasePresence(
+  targetName = 'Target Profile',
+  platform: ConsolePlatform | null = null,
+): SanitizedBasePresence {
   return {
-    baseMode: 'live',
-    targetName: 'Main Switch',
-    platform: 'Switch 2',
-    gameName: 'Mario Kart World',
-    sysDescription: 'Online Knockout Tour · 24 Players',
+    baseMode: 'idle',
+    targetName,
+    platform,
+    gameName: null,
+    sysDescription: null,
     imageUri: null,
-    startedAtEpochMs: nowMs - 5048 * 1000,
+    startedAtEpochMs: null,
     graceRemainingSec: null,
-    syncedSecondsAgo: 8,
-  };
-}
-
-/**
- * Strips disallowed fields (notably `totalPlayTime` and `firstPlayedAt`) at the Main boundary
- * by projecting strictly onto an allowlisted presence record.
- */
-export function sanitizeRawPresence(
-  raw: Record<string, unknown>,
-  nowMs: number,
-): { base: SanitizedBasePresence; initialPaused: boolean } {
-  const rawMode = typeof raw.mode === 'string' && VALID_MODES.has(raw.mode as PreviewMode)
-    ? (raw.mode as PreviewMode)
-    : 'live';
-  const initialPaused = rawMode === 'paused';
-  const baseMode: Exclude<PreviewMode, 'paused'> = rawMode === 'paused' ? 'live' : rawMode;
-
-  const targetName = typeof raw.targetName === 'string' && raw.targetName.length > 0
-    ? raw.targetName
-    : 'Target Profile';
-
-  return {
-    initialPaused,
-    base: {
-      baseMode,
-      targetName,
-      platform: asPlatform(raw.platform),
-      gameName: baseMode === 'idle' ? null : asStringOrNull(raw.gameName),
-      sysDescription: baseMode === 'idle' ? null : asStringOrNull(raw.sysDescription),
-      imageUri: baseMode === 'idle' ? null : asStringOrNull(raw.imageUri),
-      startedAtEpochMs: baseMode === 'idle' ? null : asNumberOrNull(raw.startedAtEpochMs) ?? nowMs,
-      graceRemainingSec: baseMode === 'grace' ? asNumberOrNull(raw.graceRemainingSec) ?? 138 : null,
-      syncedSecondsAgo: Math.max(0, Math.floor(asNumberOrNull(raw.syncedSecondsAgo) ?? 0)),
-    },
+    graceExpiresAtEpochMs: null,
+    syncedSecondsAgo: 0,
   };
 }
 
@@ -139,27 +86,7 @@ export function buildOutgoingDiscordPayload(
   if (!activity) {
     return null;
   }
-
-  const payload: Record<string, unknown> = {
-    details: activity.details,
-    large_image: activity.largeImageKey,
-    large_text: activity.largeImageText,
-    status_display_type: 'Details',
-  };
-
-  if (activity.state) {
-    payload.state = activity.state;
-  }
-
-  if (activity.smallImageKey && activity.smallImageText) {
-    payload.small_image = activity.smallImageKey;
-    payload.small_text = activity.smallImageText;
-  }
-
-  if (activity.startTimestampSec != null) {
-    payload.timestamps = { start: activity.startTimestampSec };
-  }
-
+  const payload = toDiscordIpcActivityJson(activity);
   return mode === 'discord_offline' ? { queuedForDiscordReconnect: payload } : payload;
 }
 
@@ -178,7 +105,7 @@ export function toPresencePreviewState(
     sysDescription: isIdle ? null : base.sysDescription,
     imageUri: isIdle ? null : base.imageUri,
     startedAtEpochMs: isIdle ? null : base.startedAtEpochMs,
-    graceRemainingSec: mode === 'grace' ? (base.graceRemainingSec ?? 138) : null,
+    graceRemainingSec: mode === 'grace' ? (base.graceRemainingSec ?? null) : null,
     graceExpiresAtEpochMs: mode === 'grace' ? (base.graceExpiresAtEpochMs ?? null) : null,
     syncedSecondsAgo: base.syncedSecondsAgo,
     syncedAtEpochMs: base.syncedAtEpochMs ?? null,

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import type { ActivityToggleSettings, PresencePreviewState } from '../../shared/types';
 import { formatDuration, getPreviewPresentation } from '../utils/format';
+import { getInitials, HttpsImage } from './HttpsImage';
 
 interface DiscordActivityCardProps {
   preview: PresencePreviewState;
@@ -17,12 +17,7 @@ function FallbackArtwork({ gameName }: { gameName: string | null }) {
       </svg>
     );
   }
-  const initials = gameName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 3)
-    .map((word) => word[0]?.toUpperCase() ?? '')
-    .join('');
+  const initials = getInitials(gameName, 3);
 
   return (
     <svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true">
@@ -43,17 +38,13 @@ function FallbackArtwork({ gameName }: { gameName: string | null }) {
         fontWeight="800"
         fontFamily="system-ui"
       >
-        {initials || 'NX'}
+        {initials}
       </text>
     </svg>
   );
 }
 
 export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivityCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => {
-    setImgFailed(false);
-  }, [preview.imageUri]);
   const presentation = getPreviewPresentation(preview, nowMs);
   const hasGame = Boolean(preview.gameName);
   const elapsedSec =
@@ -63,7 +54,6 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
 
   const badgeKey = preview.platform === 'Switch 2' ? 'ns2' : 'ns1';
   const badgeCode = preview.platform === 'Switch 2' ? 'S2' : 'NS';
-  const canRenderHttpsImage = Boolean(preview.imageUri && preview.imageUri.startsWith('https://'));
   const subtitle = hasGame
     ? settings.showSysDescription && preview.sysDescription
       ? preview.sysDescription
@@ -82,16 +72,12 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
       <div className="discord-body">
         <div className="discord-art-wrap">
           <div className="discord-art">
-            {canRenderHttpsImage && preview.imageUri && !imgFailed ? (
-              <img
-                src={preview.imageUri}
-                alt={preview.gameName ?? 'Game artwork'}
-                className="discord-art-img"
-                onError={() => setImgFailed(true)}
-              />
-            ) : (
-              <FallbackArtwork gameName={preview.gameName} />
-            )}
+            <HttpsImage
+              src={preview.imageUri}
+              alt={preview.gameName ?? 'Game artwork'}
+              className="discord-art-img"
+              fallback={<FallbackArtwork gameName={preview.gameName} />}
+            />
           </div>
           {hasGame && settings.showConsoleBadge && preview.platform ? (
             <div className={`console-badge ${badgeKey}`} title={`Nintendo ${preview.platform}`}>
