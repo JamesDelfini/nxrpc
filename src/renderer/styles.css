@@ -422,29 +422,6 @@ body,
   color: var(--text-1);
 }
 
-.fw-mode-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.fw-mode-pill {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #232631;
-  color: var(--text-2);
-  border-radius: 7px;
-  padding: 4px 9px;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.fw-mode-pill.active {
-  background: rgba(59, 109, 246, 0.24);
-  border-color: var(--accent);
-  color: #fff;
-}
-
 .fw-drawer {
   margin-top: 10px;
   border-radius: 9px;
@@ -697,7 +674,7 @@ body,
   text-overflow: ellipsis;
 }
 
-.vB-target-status {
+.vB-target-presence {
   color: var(--text-2);
   font-size: 11px;
   flex-shrink: 0;

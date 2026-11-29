@@ -1,12 +1,12 @@
 import type { PresencePreviewState, SanitizedFriendEntry } from '../../shared/types';
 
-/** Formats a sanitized friend's online presence without exposing playtime metadata. */
-export function formatSanitizedFriendStatus(
-  friend: SanitizedFriendEntry,
+/** Formats a sanitized Presence Snapshot summary without exposing playtime metadata. */
+export function formatSanitizedPresence(
+  entry: SanitizedFriendEntry,
   options: { includeGameName?: boolean } = {},
 ): string {
   const { includeGameName = true } = options;
-  const { state, game, platform } = friend.presence;
+  const { state, game, platform } = entry.presence;
   if (state === 'PLAYING' && game) {
     const base = includeGameName ? `Playing ${game.name}` : 'Playing';
     return platform ? `${base} · ${platform}` : base;
@@ -36,7 +36,7 @@ export interface PreviewPresentation {
   dotClass: 'live' | 'grace' | 'warning' | 'paused' | 'idle';
   badgeText: string;
   badgeClass: 'live' | 'grace' | 'warning' | '';
-  statusLabel: string;
+  presenceLabel: string;
   dimmed: boolean;
 }
 
@@ -61,7 +61,7 @@ export function getPreviewPresentation(preview: PresencePreviewState, nowMs?: nu
         dotClass: 'live',
         badgeText: 'Live on Discord',
         badgeClass: 'live',
-        statusLabel: 'Live on Discord',
+        presenceLabel: 'Live on Discord',
         dimmed: false,
       };
     case 'grace': {
@@ -70,7 +70,7 @@ export function getPreviewPresentation(preview: PresencePreviewState, nowMs?: nu
         dotClass: 'grace',
         badgeText: `Grace · ${formatDuration(rem)}`,
         badgeClass: 'grace',
-        statusLabel: `Grace Period · ${formatDuration(rem)} left`,
+        presenceLabel: `Grace Period · ${formatDuration(rem)} left`,
         dimmed: false,
       };
     }
@@ -79,7 +79,7 @@ export function getPreviewPresentation(preview: PresencePreviewState, nowMs?: nu
         dotClass: 'warning',
         badgeText: 'Discord Offline',
         badgeClass: 'warning',
-        statusLabel: 'Discord Offline · Retrying IPC',
+        presenceLabel: 'Discord Offline · Retrying IPC',
         dimmed: false,
       };
     case 'paused':
@@ -87,7 +87,7 @@ export function getPreviewPresentation(preview: PresencePreviewState, nowMs?: nu
         dotClass: 'paused',
         badgeText: 'Paused',
         badgeClass: '',
-        statusLabel: 'RPC Paused',
+        presenceLabel: 'RPC Paused',
         dimmed: true,
       };
     case 'idle':
@@ -95,7 +95,7 @@ export function getPreviewPresentation(preview: PresencePreviewState, nowMs?: nu
         dotClass: 'idle',
         badgeText: 'Idle',
         badgeClass: '',
-        statusLabel: `Idle · ${preview.targetName} Online`,
+        presenceLabel: `Idle · ${preview.targetName} Online`,
         dimmed: true,
       };
   }

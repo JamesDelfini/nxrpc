@@ -1,5 +1,4 @@
 import type { AuthSessionState } from '../shared/types';
-import type { DiscordTransport } from './discordTransport';
 import type { ElectronHost, HostOAuthWindow } from './electronHost';
 import {
   authenticateCoralSession,
@@ -19,7 +18,7 @@ export interface AuthControllerDeps {
   host: ElectronHost;
   vault: TokenVault;
   settingsStore: SettingsStore;
-  discordTransport: DiscordTransport;
+  clearDiscordPresence: () => Promise<void>;
   fetchFn: typeof globalThis.fetch;
   onStateChanged: () => void;
   onAuthenticated?: () => Promise<void> | void;
@@ -41,7 +40,7 @@ export interface AuthController {
   init: () => Promise<void>;
   getSnapshot: () => AuthSnapshot;
   getCoralCredential: () => CoralCredential | null;
-  refreshCoralSession: () => Promise<boolean>;
+  refreshCoralAuthSession: () => Promise<boolean>;
   startOAuthWindow: () => Promise<void>;
   openOAuthSystemBrowser: () => Promise<void>;
   submitOAuthRedirectUrl: (redirectUrl: string) => Promise<void>;
@@ -72,12 +71,6 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     auth: { ...authState },
     fProviderCustomUrl,
   });
-
-  const clearDiscordIfConnected = async (): Promise<void> => {
-    if (deps.discordTransport.isConnected()) {
-      await deps.discordTransport.clearActivity().catch(() => {});
-    }
-  };
 
   const closeActiveOAuthWindow = (): void => {
     markWindowSuperseded?.();
@@ -132,7 +125,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
       if (error instanceof NintendoAuthError && error.kind === 'invalid_grant') {
         authSecrets = null;
         await deps.vault.clear();
-        await clearDiscordIfConnected();
+        await deps.clearDiscordPresence();
         deps.onSignedOut();
         authState = {
           status: 'reauth_required',
@@ -402,7 +395,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
   const signOut = async (): Promise<void> => {
     pendingPkce = null;
     closeActiveOAuthWindow();
-    await clearDiscordIfConnected();
+    await deps.clearDiscordPresence();
     deps.onSignedOut();
     authSecrets = null;
     await deps.vault.clear();
@@ -439,7 +432,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     };
   };
 
-  const refreshCoralSession = async (): Promise<boolean> => {
+  const refreshCoralAuthSession = async (): Promise<boolean> => {
     if (!authSecrets?.sessionToken) {
       return false;
     }
@@ -451,7 +444,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     init,
     getSnapshot,
     getCoralCredential,
-    refreshCoralSession,
+    refreshCoralAuthSession,
     startOAuthWindow,
     openOAuthSystemBrowser,
     submitOAuthRedirectUrl,

@@ -1,14 +1,12 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC_CHANNELS, type NxrpcApi } from './shared/ipc';
-import type { ActivityToggleSettings, AppShellState, PreviewMode } from './shared/types';
+import type { ActivityToggleSettings, AppShellState } from './shared/types';
 
 const nxrpcApi: NxrpcApi = {
   getShellState: () => ipcRenderer.invoke(IPC_CHANNELS.GET_SHELL_STATE) as Promise<AppShellState>,
   updateSettings: (patch: Partial<ActivityToggleSettings>) =>
     ipcRenderer.invoke(IPC_CHANNELS.UPDATE_SETTINGS, patch) as Promise<AppShellState>,
   pollNow: () => ipcRenderer.invoke(IPC_CHANNELS.POLL_NOW) as Promise<AppShellState>,
-  setPreviewStubMode: (mode: PreviewMode) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SET_PREVIEW_STUB_MODE, mode) as Promise<AppShellState>,
   startOAuthWindow: () =>
     ipcRenderer.invoke(IPC_CHANNELS.START_OAUTH_WINDOW) as Promise<AppShellState>,
   openOAuthSystemBrowser: () =>

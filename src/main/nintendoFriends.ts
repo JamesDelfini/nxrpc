@@ -10,7 +10,10 @@ import { DEFAULT_NSO_VERSION } from './nintendoAuth';
 const CORAL_FRIEND_LIST_URL = 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List';
 const VALID_ONLINE_STATES = new Set<OnlinePresenceState>(['PLAYING', 'ONLINE', 'INACTIVE', 'OFFLINE']);
 
-export type FriendListErrorKind = 'coral_token_expired' | 'transient';
+export type FriendListErrorKind =
+  | 'coral_token_expired'
+  | 'f_provider_unavailable'
+  | 'transient';
 
 export interface CoralFriendListErrorDetails {
   statusCode?: number | null;
@@ -133,7 +136,7 @@ export function sanitizeFriendListPayload(rawPayload: unknown): SanitizedFriendE
 
     sanitized.push({
       nsaId,
-      name: asNonEmptyStringOrNull(entry.name) ?? 'Switch Friend',
+      name: asNonEmptyStringOrNull(entry.name) ?? 'Switch Profile',
       imageUri: asNonEmptyStringOrNull(entry.imageUri),
       presence: {
         state: parseOnlineState(rawPresence.state),
@@ -148,17 +151,17 @@ export function sanitizeFriendListPayload(rawPayload: unknown): SanitizedFriendE
   return sanitized;
 }
 
-/** Builds a sanitized `Presence Snapshot` from a sanitized friend entry. */
-export function toPresenceSnapshot(friend: SanitizedFriendEntry, syncedAtMs: number): PresenceSnapshot {
+/** Builds a sanitized `Presence Snapshot` from a sanitized profile entry. */
+export function toPresenceSnapshot(entry: SanitizedFriendEntry, syncedAtMs: number): PresenceSnapshot {
   return {
-    targetNsaId: friend.nsaId,
-    targetName: friend.name,
-    targetImageUri: friend.imageUri,
-    state: friend.presence.state,
-    platform: friend.presence.platform,
-    game: friend.presence.game ? { ...friend.presence.game } : null,
-    updatedAt: friend.presence.updatedAt,
-    logoutAt: friend.presence.logoutAt,
+    targetNsaId: entry.nsaId,
+    targetName: entry.name,
+    targetImageUri: entry.imageUri,
+    state: entry.presence.state,
+    platform: entry.presence.platform,
+    game: entry.presence.game ? { ...entry.presence.game } : null,
+    updatedAt: entry.presence.updatedAt,
+    logoutAt: entry.presence.logoutAt,
     syncedAtMs,
   };
 }
@@ -215,6 +218,17 @@ export async function fetchSanitizedFriendList(
       statusCode: response.status,
       isBackoffEligible: false,
     });
+  }
+
+  if (response.ok && typeof coralStatus === 'number' && coralStatus !== 0) {
+    throw new CoralFriendListError(
+      'f_provider_unavailable',
+      `Polling paused: NSO app version mismatch or f-provider attestation error (Coral status ${coralStatus}). Your session_token is preserved — verify your f-provider settings and retry.`,
+      {
+        statusCode: response.status,
+        isBackoffEligible: false,
+      },
+    );
   }
 
   const isRateLimitedOrServerError =

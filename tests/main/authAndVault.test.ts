@@ -1,250 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime } from '../../src/main/appRuntime';
-import type { DiscordTransport } from '../../src/main/discordTransport';
-import type {
-  ElectronHost,
-  HostImage,
-  HostOAuthWindow,
-  HostTray,
-  HostWindow,
-  HostWindowOptions,
-  OAuthNavigationEvent,
-  OAuthWindowOptions,
-  Rectangle,
-} from '../../src/main/electronHost';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import type { AppShellState } from '../../src/shared/types';
-
-function createTestHarness(options: {
-  dataDir?: string;
-  encryptionAvailable?: boolean;
-  shouldReEncrypt?: boolean;
-  decryptError?: Error | null;
-  discordConnected?: boolean;
-  fetchImpl?: typeof globalThis.fetch;
-} = {}) {
-  const dataDir = options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-ticket02-'));
-  let encryptionAvailable = options.encryptionAvailable ?? true;
-  let shouldReEncrypt = options.shouldReEncrypt ?? false;
-  let decryptError = options.decryptError ?? null;
-  let discordConnected = options.discordConnected ?? false;
-
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
-  const openedExternalUrls: string[] = [];
-  const clearedPartitions: string[] = [];
-  const encryptCalls: string[] = [];
-  const decryptCalls: Buffer[] = [];
-  let clearActivityCount = 0;
-
-  interface FakeOAuthWinRecord {
-    options: OAuthWindowOptions;
-    loadedUrls: string[];
-    destroyed: boolean;
-    closed: boolean;
-    focusCount: number;
-    emitRedirect: (url: string) => { prevented: boolean };
-    emitNavigate: (url: string) => { prevented: boolean };
-    emitUserClose: () => void;
-  }
-
-  const oauthWindows: FakeOAuthWinRecord[] = [];
-
-  const makeWindow = (winOpts: HostWindowOptions): HostWindow => {
-    let visible = winOpts.show;
-    let destroyed = false;
-    let bounds: Rectangle = { x: 0, y: 0, width: winOpts.width, height: winOpts.height };
-    const closeListeners: Array<(event: { preventDefault: () => void }) => void> = [];
-    return {
-      loadView: async () => {},
-      show: () => {
-        visible = true;
-      },
-      hide: () => {
-        visible = false;
-      },
-      focus: () => {},
-      close: () => {
-        let prevented = false;
-        for (const fn of closeListeners) fn({ preventDefault: () => (prevented = true) });
-        if (!prevented) {
-          destroyed = true;
-          visible = false;
-        }
-      },
-      destroy: () => {
-        destroyed = true;
-        visible = false;
-      },
-      isVisible: () => visible,
-      isDestroyed: () => destroyed,
-      setBounds: (next) => {
-        bounds = { ...bounds, ...next };
-      },
-      getBounds: () => bounds,
-      send: () => {},
-      onClose: (fn) => closeListeners.push(fn),
-      onClosed: () => {},
-      onBlur: () => {},
-    };
-  };
-
-  const host: ElectronHost = {
-    requestSingleInstanceLock: () => true,
-    onSecondInstance: () => {},
-    onBeforeQuit: () => {},
-    onWindowAllClosed: () => {},
-    quit: () => {},
-    setDockVisible: () => {},
-    setLaunchAtLogin: () => {},
-    createWindow: makeWindow,
-    createOAuthWindow: (winOpts: OAuthWindowOptions): HostOAuthWindow => {
-      const redirectListeners: Array<(event: OAuthNavigationEvent) => void> = [];
-      const navigateListeners: Array<(event: OAuthNavigationEvent) => void> = [];
-      const closedListeners: Array<() => void> = [];
-      const record: FakeOAuthWinRecord = {
-        options: winOpts,
-        loadedUrls: [],
-        destroyed: false,
-        closed: false,
-        focusCount: 0,
-        emitRedirect: (url: string) => {
-          let prevented = false;
-          for (const fn of redirectListeners) {
-            fn({ url, preventDefault: () => (prevented = true) });
-          }
-          return { prevented };
-        },
-        emitNavigate: (url: string) => {
-          let prevented = false;
-          for (const fn of navigateListeners) {
-            fn({ url, preventDefault: () => (prevented = true) });
-          }
-          return { prevented };
-        },
-        emitUserClose: () => {
-          record.closed = true;
-          record.destroyed = true;
-          for (const fn of closedListeners) fn();
-        },
-      };
-      oauthWindows.push(record);
-      return {
-        loadURL: async (url) => {
-          record.loadedUrls.push(url);
-        },
-        focus: () => {
-          record.focusCount += 1;
-        },
-        close: () => {
-          record.closed = true;
-          record.destroyed = true;
-          for (const fn of closedListeners) fn();
-        },
-        destroy: () => {
-          record.destroyed = true;
-        },
-        isDestroyed: () => record.destroyed,
-        onWillRedirect: (fn) => redirectListeners.push(fn),
-        onWillNavigate: (fn) => navigateListeners.push(fn),
-        onClosed: (fn) => closedListeners.push(fn),
-      };
-    },
-    createTemplateImage: (): HostImage => ({
-      setTemplateImage: () => {},
-      isTemplateImage: () => true,
-    }),
-    createTray: (): HostTray => ({
-      onClick: () => {},
-      onRightClick: () => {},
-      getBounds: () => ({ x: 1000, y: 0, width: 24, height: 22 }),
-      popUpContextMenu: () => {},
-      setToolTip: () => {},
-      destroy: () => {},
-    }),
-    getWorkAreaForPoint: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
-    handleIpc: (channel, handler) => {
-      ipcHandlers.set(channel, handler);
-    },
-    removeIpcHandler: (channel) => {
-      ipcHandlers.delete(channel);
-    },
-    getUserDataPath: () => dataDir,
-    openExternal: async (url) => {
-      openedExternalUrls.push(url);
-    },
-    clearPartitionStorage: async (partition) => {
-      clearedPartitions.push(partition);
-    },
-    safeStorage: {
-      isAsyncEncryptionAvailable: async () => encryptionAvailable,
-      encryptStringAsync: async (plainText) => {
-        encryptCalls.push(plainText);
-        return Buffer.from(`enc-v1:${Buffer.from(plainText, 'utf8').toString('base64')}`, 'utf8');
-      },
-      decryptStringAsync: async (encrypted) => {
-        decryptCalls.push(encrypted);
-        if (decryptError) {
-          throw decryptError;
-        }
-        const raw = encrypted.toString('utf8');
-        if (!raw.startsWith('enc-v1:')) {
-          throw new Error('Invalid encrypted blob');
-        }
-        const plainText = Buffer.from(raw.slice('enc-v1:'.length), 'base64').toString('utf8');
-        return {
-          result: plainText,
-          shouldReEncrypt,
-        };
-      },
-    },
-    now: () => 1_700_000_000_000,
-  };
-
-  const discordTransport: DiscordTransport = {
-    isConnected: () => discordConnected,
-    clearActivity: async () => {
-      clearActivityCount += 1;
-    },
-  };
-
-  const invoke = async <T = AppShellState>(channel: string, ...args: unknown[]): Promise<T> => {
-    const handler = ipcHandlers.get(channel);
-    if (!handler) {
-      throw new Error(`No IPC handler registered for ${channel}`);
-    }
-    return (await handler({}, ...args)) as T;
-  };
-
-  return {
-    dataDir,
-    host,
-    discordTransport,
-    oauthWindows,
-    openedExternalUrls,
-    clearedPartitions,
-    encryptCalls,
-    decryptCalls,
-    getClearActivityCount: () => clearActivityCount,
-    setEncryptionAvailable: (next: boolean) => {
-      encryptionAvailable = next;
-    },
-    setShouldReEncrypt: (next: boolean) => {
-      shouldReEncrypt = next;
-    },
-    setDecryptError: (err: Error | null) => {
-      decryptError = err;
-    },
-    setDiscordConnected: (next: boolean) => {
-      discordConnected = next;
-    },
-    fetchImpl: options.fetchImpl ?? vi.fn(async () => new Response('{}', { status: 500 })),
-    invoke,
-  };
-}
+import { createRuntimeTestHarness } from './helpers/runtimeHarness';
 
 const tempDirsToClean: string[] = [];
 
@@ -254,6 +14,7 @@ function createNintendoMockFetch(options: {
   language?: string;
   onTokenRequest?: () => Response | null;
   onFRequest?: (url: string, init?: RequestInit) => Response | null;
+  onFriendsRequest?: () => Response | null;
 } = {}): typeof globalThis.fetch {
   return vi.fn(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -295,6 +56,10 @@ function createNintendoMockFetch(options: {
         { status: 200 },
       );
     }
+    if (url.endsWith('/v3/Friend/List')) {
+      const override = options.onFriendsRequest?.();
+      if (override) return override;
+    }
     return new Response('{}', { status: 404 });
   });
 }
@@ -307,7 +72,7 @@ afterEach(() => {
 
 describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
   it('refuses plaintext token fallback when async safeStorage encryption is unavailable', async () => {
-    const harness = createTestHarness({ encryptionAvailable: false });
+    const harness = createRuntimeTestHarness({ encryptionAvailable: false });
     tempDirsToClean.push(harness.dataDir);
 
     const runtime = await createAppRuntime(harness.host, {
@@ -328,7 +93,10 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
   });
 
   it('restores an encrypted Auth Session and transparently re-encrypts on safeStorage key rotation', async () => {
-    const harness = createTestHarness({ shouldReEncrypt: true });
+    const harness = createRuntimeTestHarness({
+      shouldReEncrypt: true,
+      now: () => 1_700_000_000_000,
+    });
     tempDirsToClean.push(harness.dataDir);
 
     const legacyBlob = Buffer.from(
@@ -370,7 +138,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
   });
 
   it('surfaces "Re-authenticate Watcher Account" on Keychain decryption failure without looping', async () => {
-    const harness = createTestHarness({
+    const harness = createRuntimeTestHarness({
       decryptError: new Error('OSStatus -25308 errSecInteractionNotAllowed'),
     });
     tempDirsToClean.push(harness.dataDir);
@@ -391,15 +159,12 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
   });
 
   it('completes primary OAuth PKCE via isolated BrowserWindow will-redirect, imink f provider, Coral Login, and vault restart', async () => {
-    const httpCalls: Array<{ url: string; method: string; headers: Record<string, string>; body: string | null }> = [];
     let capturedVerifier: string | null = null;
 
     const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const method = init?.method ?? 'GET';
       const headers = Object.fromEntries(new Headers(init?.headers).entries());
       const body = typeof init?.body === 'string' ? init.body : null;
-      httpCalls.push({ url, method, headers, body });
 
       if (url === 'https://accounts.nintendo.com/connect/1.0.0/api/session_token') {
         const parsed = JSON.parse(body!) as Record<string, string>;
@@ -460,7 +225,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
       return new Response('Not Found', { status: 404 });
     });
 
-    const harness = createTestHarness({ fetchImpl: mockFetch });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
     tempDirsToClean.push(harness.dataDir);
 
     const runtime = await createAppRuntime(harness.host, {
@@ -532,7 +297,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
   it('intercepts npf redirect on will-navigate, rejects mismatched PKCE state, and resets when OAuth window closes early', async () => {
     const mockFetch = createNintendoMockFetch({ sessionToken: 'sess-nav', country: 'JP', language: 'ja-JP' });
 
-    const harness = createTestHarness({ fetchImpl: mockFetch });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
     tempDirsToClean.push(harness.dataDir);
 
     const runtime = await createAppRuntime(harness.host, {
@@ -578,7 +343,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
   it('supports system-browser PKCE fallback and manual npf redirect URL paste', async () => {
     const mockFetch = createNintendoMockFetch({ sessionToken: 'sess-manual', country: 'GB', language: 'en-GB' });
 
-    const harness = createTestHarness({ fetchImpl: mockFetch });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
     tempDirsToClean.push(harness.dataDir);
 
     await createAppRuntime(harness.host, {
@@ -655,7 +420,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createTestHarness({ fetchImpl: mockFetch });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
     tempDirsToClean.push(harness.dataDir);
 
     await createAppRuntime(harness.host, {
@@ -727,7 +492,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
           : null,
     });
 
-    const harness = createTestHarness({ fetchImpl: mockFetch, discordConnected: true });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirsToClean.push(harness.dataDir);
     const vaultPath = path.join(harness.dataDir, 'auth-session.vault');
 
@@ -755,7 +520,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     const recoveredState = await harness.invoke(IPC_CHANNELS.RETRY_AUTH_SESSION);
     expect(recoveredState.auth.status).toBe('authenticated');
     expect(recoveredState.auth.hasSessionToken).toBe(true);
-    expect(harness.getClearActivityCount()).toBe(0);
+    expect(harness.discordEvents).toHaveLength(0);
 
     // 3. Genuine Nintendo invalid_grant invalidates Auth Session & clears Discord if connected
     rejectWithInvalidGrant = true;
@@ -764,13 +529,41 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(invalidatedState.auth.reauthPrompt).toBe('Re-authenticate Watcher Account');
     expect(invalidatedState.auth.hasSessionToken).toBe(false);
     expect(fs.existsSync(vaultPath)).toBe(false);
-    expect(harness.getClearActivityCount()).toBe(1);
+    expect(harness.discordEvents).toEqual([{ type: 'clear' }]);
   });
 
   it('signs out cleanly: clears Discord activity when connected, deletes vault, and clears OAuth partition', async () => {
-    const mockFetch = createNintendoMockFetch({ sessionToken: 'sess-signout' });
+    const mockFetch = createNintendoMockFetch({
+      sessionToken: 'sess-signout',
+      onFriendsRequest: () =>
+        new Response(
+          JSON.stringify({
+            status: 0,
+            result: {
+              friends: [
+                {
+                  nsaId: 'nsa-target-so',
+                  name: 'Alex Switch',
+                  imageUri: null,
+                  presence: {
+                    state: 'PLAYING',
+                    updatedAt: 1700000000,
+                    logoutAt: 0,
+                    platform: 'Switch 2',
+                    game: {
+                      name: 'Mario Kart World',
+                      shopUri: 'https://ec.nintendo.com/title_detail/mkw',
+                    },
+                  },
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        ),
+    });
 
-    const harness = createTestHarness({ fetchImpl: mockFetch, discordConnected: true });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirsToClean.push(harness.dataDir);
     const vaultPath = path.join(harness.dataDir, 'auth-session.vault');
 
@@ -779,12 +572,6 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
       vaultDir: harness.dataDir,
       fetch: harness.fetchImpl,
       discordTransport: harness.discordTransport,
-      initialPresence: {
-        mode: 'live',
-        targetName: 'Main Switch',
-        platform: 'Switch 2',
-        gameName: 'Mario Kart World',
-      },
     });
 
     await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
@@ -796,13 +583,16 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(authed.auth.status).toBe('authenticated');
     expect(fs.existsSync(vaultPath)).toBe(true);
 
+    const selected = await harness.invoke(IPC_CHANNELS.SELECT_TARGET_PROFILE, 'nsa-target-so');
+    expect(selected.preview.mode).toBe('live');
+
     const signedOut = await harness.invoke(IPC_CHANNELS.SIGN_OUT);
     expect(signedOut.auth.status).toBe('unauthenticated');
     expect(signedOut.auth.hasSessionToken).toBe(false);
     expect(signedOut.auth.watcherAccount).toBeNull();
     expect(signedOut.preview.mode).toBe('idle');
     expect(signedOut.preview.outgoingDiscordPayload).toBeNull();
-    expect(harness.getClearActivityCount()).toBe(1);
+    expect(harness.discordEvents.filter((e) => e.type === 'clear')).toHaveLength(1);
     expect(fs.existsSync(vaultPath)).toBe(false);
     expect(harness.clearedPartitions).toEqual(['persist:nintendo-auth']);
 
@@ -818,7 +608,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     // Verify Sign Out when Discord is disconnected still clears vault & partition without calling clearActivity
     harness.setDiscordConnected(false);
     await harness.invoke(IPC_CHANNELS.SIGN_OUT);
-    expect(harness.getClearActivityCount()).toBe(1);
+    expect(harness.discordEvents.filter((e) => e.type === 'clear')).toHaveLength(1);
     expect(harness.clearedPartitions).toEqual(['persist:nintendo-auth', 'persist:nintendo-auth']);
   });
 });

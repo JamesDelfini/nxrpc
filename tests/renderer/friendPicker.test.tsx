@@ -3,124 +3,19 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
-import type { NxrpcApi } from '../../src/shared/ipc';
 import type { AppShellState, SanitizedFriendEntry } from '../../src/shared/types';
+import { installNxrpcBridge, makeAppShellState } from './helpers/nxrpcBridge';
 
 function makeFriendPickerShellState(overrides: Partial<AppShellState> = {}): AppShellState {
-  return {
-    preview: {
-      mode: 'idle',
-      targetName: 'Target Profile',
-      platform: null,
-      gameName: null,
-      sysDescription: null,
-      imageUri: null,
-      startedAtEpochMs: null,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 0,
-      outgoingDiscordPayload: null,
-    },
-    settings: {
-      publishRpc: true,
-      showSysDescription: true,
-      showConsoleBadge: true,
-      showInDock: false,
-      launchAtLogin: false,
-    },
-    auth: {
-      status: 'authenticated',
-      hasSessionToken: true,
-      pendingSystemBrowserUrl: false,
-      activeFProvider: 'imink',
-      watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherT3' },
-      errorMessage: null,
-      reauthPrompt: null,
-    },
-    target: {
-      selectedNsaId: null,
-      profile: null,
-      snapshot: null,
-      notFoundOnFriendList: false,
-    },
+  return makeAppShellState('idle', {
     friends: {
       status: 'loaded',
       items: [],
       lastFetchedAtMs: 1_700_000_000_000,
       errorMessage: null,
     },
-    polling: {
-      status: 'idle',
-      intervalSec: null,
-      consecutiveFailures: 0,
-      nextPollAtMs: null,
-      backoffUntilMs: null,
-      errorMessage: null,
-    },
-    gracePeriodSec: 180,
-    fProviderCustomUrl: null,
-    discordClientId: null,
-    popoverVisible: false,
-    fullWindowVisible: true,
     ...overrides,
-  };
-}
-
-function installFriendPickerBridge(
-  initialState: AppShellState,
-  handlers: {
-    onRefresh?: (current: AppShellState) => AppShellState;
-    onSelectTarget?: (current: AppShellState, nsaId: string | null) => AppShellState;
-  } = {},
-) {
-  let state = initialState;
-  const listeners = new Set<(next: AppShellState) => void>();
-
-  const publish = (next: AppShellState) => {
-    state = next;
-    for (const fn of listeners) fn(next);
-  };
-
-  const api: NxrpcApi = {
-    getShellState: vi.fn(async () => state),
-    updateSettings: vi.fn(async (patch) => {
-      publish({ ...state, settings: { ...state.settings, ...patch } });
-      return state;
-    }),
-    pollNow: vi.fn(async () => state),
-    setPreviewStubMode: vi.fn(async () => state),
-    startOAuthWindow: vi.fn(async () => state),
-    openOAuthSystemBrowser: vi.fn(async () => state),
-    submitOAuthRedirectUrl: vi.fn(async () => state),
-    retryAuthSession: vi.fn(async () => state),
-    signOut: vi.fn(async () => state),
-    setFProviderUrl: vi.fn(async () => state),
-    setDiscordClientId: vi.fn(async () => state),
-    setGracePeriodSec: vi.fn(async () => state),
-    refreshFriendList: vi.fn(async () => {
-      if (handlers.onRefresh) {
-        publish(handlers.onRefresh(state));
-      }
-      return state;
-    }),
-    selectTargetProfile: vi.fn(async (nsaId) => {
-      if (handlers.onSelectTarget) {
-        publish(handlers.onSelectTarget(state, nsaId));
-      }
-      return state;
-    }),
-    openFullWindow: vi.fn(async () => {}),
-    hidePopover: vi.fn(async () => {}),
-    quit: vi.fn(async () => {}),
-    subscribe: vi.fn((listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    }),
-  };
-
-  window.nxrpc = api;
-  return { api, publish };
+  });
 }
 
 describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
@@ -129,7 +24,7 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
     vi.useRealTimers();
   });
 
-  it('renders guided empty-friend-list state with Refresh trigger and populates friends on refresh', async () => {
+  it('renders guided empty-friend-list state with Refresh trigger and populates profiles on refresh', async () => {
     const user = userEvent.setup();
     const populatedFriends: SanitizedFriendEntry[] = [
       {
@@ -151,8 +46,8 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
       },
     ];
 
-    const { api } = installFriendPickerBridge(makeFriendPickerShellState(), {
-      onRefresh: (curr) => ({
+    const { api } = installNxrpcBridge(makeFriendPickerShellState(), {
+      refreshFriendList: (curr) => ({
         ...curr,
         friends: {
           status: 'loaded',
@@ -181,7 +76,7 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
     expect(container.textContent).not.toContain('firstPlayedAt');
   });
 
-  it('lists populated friends (nickname, avatar, sanitized online status), selects active Target Profile, and resets timer on switch', async () => {
+  it('lists populated profiles (nickname, avatar, sanitized Presence Snapshot), selects active Target Profile, and resets Play Session on switch', async () => {
     const baseNow = Date.now();
     const user = userEvent.setup();
 
@@ -236,7 +131,7 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
 
     const startedAtAlex = baseNow - 300_000; // 05:00 elapsed
 
-    const { api } = installFriendPickerBridge(
+    const { api } = installNxrpcBridge(
       makeFriendPickerShellState({
         friends: {
           status: 'loaded',
@@ -246,10 +141,11 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
         },
       }),
       {
-        onSelectTarget: (curr, nsaId) => {
-          const picked = friends.find((f) => f.nsaId === nsaId) ?? null;
+        selectTargetProfile: (curr, nsaId) => {
+          const picked = friends.find((entry) => entry.nsaId === nsaId) ?? null;
           if (!picked) return curr;
-          if (picked.nsaId === 'nsa-alex') {
+          if (picked.nsaId === 'nsa-alex' || picked.nsaId === 'nsa-sam') {
+            const startedAtEpochMs = picked.nsaId === 'nsa-alex' ? startedAtAlex : Date.now();
             return {
               ...curr,
               target: {
@@ -265,30 +161,7 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
                 gameName: picked.presence.game!.name,
                 sysDescription: picked.presence.game!.sysDescription,
                 imageUri: picked.presence.game!.imageUri,
-                startedAtEpochMs: startedAtAlex,
-                graceRemainingSec: null,
-                syncedSecondsAgo: 0,
-                outgoingDiscordPayload: { details: picked.presence.game!.name },
-              },
-            };
-          }
-          if (picked.nsaId === 'nsa-sam') {
-            return {
-              ...curr,
-              target: {
-                selectedNsaId: picked.nsaId,
-                profile: picked,
-                snapshot: null,
-                notFoundOnFriendList: false,
-              },
-              preview: {
-                mode: 'live',
-                targetName: picked.name,
-                platform: picked.presence.platform,
-                gameName: picked.presence.game!.name,
-                sysDescription: picked.presence.game!.sysDescription,
-                imageUri: null,
-                startedAtEpochMs: Date.now(), // Reset to 00:00 on switch
+                startedAtEpochMs,
                 graceRemainingSec: null,
                 syncedSecondsAgo: 0,
                 outgoingDiscordPayload: { details: picked.presence.game!.name },
@@ -337,14 +210,14 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
     expect(screen.getByTestId('active-target-badge')).toHaveTextContent('Active: Alex Switch');
     expect(screen.getByText('05:00 elapsed')).toBeInTheDocument();
 
-    // Switch to Sam Handheld -> timer resets immediately to 00:00 elapsed
+    // Switch to Sam Handheld -> Play Session resets immediately to 00:00 elapsed
     await user.click(screen.getByRole('button', { name: /Sam Handheld/i }));
     expect(api.selectTargetProfile).toHaveBeenCalledWith('nsa-sam');
     expect(screen.getByTestId('active-target-badge')).toHaveTextContent('Active: Sam Handheld');
     expect(screen.getByText('00:00 elapsed')).toBeInTheDocument();
     expect(screen.queryByText('05:00 elapsed')).not.toBeInTheDocument();
 
-    // Switch to Kai Offline -> timer disappears, Idle state
+    // Switch to Kai Offline -> Play Session ends, Idle state
     await user.click(screen.getByRole('button', { name: /Kai Offline/i }));
     expect(api.selectTargetProfile).toHaveBeenCalledWith('nsa-kai');
     expect(screen.getByTestId('active-target-badge')).toHaveTextContent('Active: Kai Offline');
@@ -357,7 +230,7 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
 
   it('surfaces active Target Profile and missing/unselected Target Profile prompts in Variant B Popover', async () => {
     const user = userEvent.setup();
-    const targetFriend: SanitizedFriendEntry = {
+    const targetEntry: SanitizedFriendEntry = {
       nsaId: 'nsa-alex',
       name: 'Alex Switch',
       imageUri: 'https://cdn.example.com/alex.png',
@@ -376,7 +249,7 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
     };
 
     // 1. Authenticated with no Target Profile selected -> prompts user & opens Full Window
-    const { api, publish } = installFriendPickerBridge(
+    const { api, publish } = installNxrpcBridge(
       makeFriendPickerShellState({
         popoverVisible: true,
         fullWindowVisible: false,
@@ -395,14 +268,14 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
           popoverVisible: true,
           fullWindowVisible: false,
           target: {
-            selectedNsaId: targetFriend.nsaId,
-            profile: targetFriend,
+            selectedNsaId: targetEntry.nsaId,
+            profile: targetEntry,
             snapshot: null,
             notFoundOnFriendList: false,
           },
           preview: {
             mode: 'live',
-            targetName: targetFriend.name,
+            targetName: targetEntry.name,
             platform: 'Switch 2',
             gameName: 'Mario Kart World',
             sysDescription: 'Online Knockout Tour',

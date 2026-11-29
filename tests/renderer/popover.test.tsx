@@ -3,10 +3,10 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
-import type { NxrpcApi } from '../../src/shared/ipc';
 import type { ActivityToggleSettings, AppShellState, PresencePreviewState, PreviewMode } from '../../src/shared/types';
+import { installNxrpcBridge, makeAppShellState, makePreviewSnapshot } from './helpers/nxrpcBridge';
 
-function makeShellState(
+function makePopoverState(
   mode: PreviewMode,
   overrides: {
     preview?: Partial<PresencePreviewState>;
@@ -14,173 +14,21 @@ function makeShellState(
   } = {},
 ): AppShellState {
   const baseNow = 1_700_000_000_000;
-  const settings: ActivityToggleSettings = {
-    publishRpc: mode !== 'paused',
-    showSysDescription: true,
-    showConsoleBadge: true,
-    showInDock: false,
-    launchAtLogin: false,
-    ...overrides.settings,
+  const modeSpecificOverrides: Record<PreviewMode, Partial<PresencePreviewState>> = {
+    live: { startedAtEpochMs: baseNow - 65_000, syncedSecondsAgo: 8 },
+    grace: { startedAtEpochMs: baseNow - 125_000, graceRemainingSec: 138, syncedSecondsAgo: 12 },
+    discord_offline: { startedAtEpochMs: baseNow - 3_661_000, syncedSecondsAgo: 5 },
+    paused: { startedAtEpochMs: baseNow - 65_000, syncedSecondsAgo: 4 },
+    idle: { syncedSecondsAgo: 15 },
   };
-
-  const defaultsByMode: Record<PreviewMode, PresencePreviewState> = {
-    live: {
-      mode: 'live',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: 'Mario Kart World',
-      sysDescription: 'Online Knockout Tour · 24 Players',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 65_000, // 01:05
-      graceRemainingSec: null,
-      syncedSecondsAgo: 8,
-      outgoingDiscordPayload: { details: 'Mario Kart World' },
-    },
-    grace: {
-      mode: 'grace',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: 'Mario Kart World',
-      sysDescription: 'Online Knockout Tour · 24 Players',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 125_000, // 02:05
-      graceRemainingSec: 138, // 02:18
-      syncedSecondsAgo: 12,
-      outgoingDiscordPayload: { details: 'Mario Kart World' },
-    },
-    discord_offline: {
-      mode: 'discord_offline',
-      targetName: 'Main Switch',
-      platform: 'Switch',
-      gameName: 'The Legend of Zelda: Tears of the Kingdom',
-      sysDescription: 'Exploring Hyrule',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 3_661_000, // 01:01:01
-      graceRemainingSec: null,
-      syncedSecondsAgo: 5,
-      outgoingDiscordPayload: { queuedForDiscordReconnect: { details: 'The Legend of Zelda: Tears of the Kingdom' } },
-    },
-    paused: {
-      mode: 'paused',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: 'Mario Kart World',
-      sysDescription: 'Online Knockout Tour · 24 Players',
-      imageUri: null,
-      startedAtEpochMs: baseNow - 65_000,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 4,
-      outgoingDiscordPayload: null,
-    },
-    idle: {
-      mode: 'idle',
-      targetName: 'Main Switch',
-      platform: 'Switch 2',
-      gameName: null,
-      sysDescription: null,
-      imageUri: null,
-      startedAtEpochMs: null,
-      graceRemainingSec: null,
-      syncedSecondsAgo: 15,
-      outgoingDiscordPayload: null,
-    },
-  };
-
+  const base = makeAppShellState(mode, { popoverVisible: true, fullWindowVisible: false });
   return {
-    preview: { ...defaultsByMode[mode], ...overrides.preview },
-    settings,
-    auth: {
-      status: 'authenticated',
-      hasSessionToken: true,
-      pendingSystemBrowserUrl: false,
-      activeFProvider: 'imink',
-      watcherAccount: { country: 'US', language: 'en-US', displayName: 'Watcher' },
-      errorMessage: null,
-      reauthPrompt: null,
-    },
-    target: {
-      selectedNsaId: null,
-      profile: null,
-      snapshot: null,
-      notFoundOnFriendList: false,
-    },
-    friends: {
-      status: 'idle',
-      items: [],
-      lastFetchedAtMs: null,
-      errorMessage: null,
-    },
-    polling: {
-      status: 'idle',
-      intervalSec: null,
-      consecutiveFailures: 0,
-      nextPollAtMs: null,
-      backoffUntilMs: null,
-      errorMessage: null,
-    },
-    gracePeriodSec: 180,
-    fProviderCustomUrl: null,
-    discordClientId: null,
-    popoverVisible: true,
-    fullWindowVisible: false,
-  };
-}
-
-function installStubBridge(initialState: AppShellState) {
-  let state = initialState;
-  const listeners = new Set<(next: AppShellState) => void>();
-
-  const api: NxrpcApi = {
-    getShellState: vi.fn(async () => state),
-    updateSettings: vi.fn(async (patch) => {
-      state = {
-        ...state,
-        settings: { ...state.settings, ...patch },
-      };
-      for (const fn of listeners) fn(state);
-      return state;
+    ...base,
+    settings: { ...base.settings, ...overrides.settings },
+    preview: makePreviewSnapshot(mode, {
+      baseNow,
+      overrides: { ...modeSpecificOverrides[mode], ...overrides.preview },
     }),
-    pollNow: vi.fn(async () => {
-      state = {
-        ...state,
-        preview: { ...state.preview, syncedSecondsAgo: 0 },
-      };
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    setPreviewStubMode: vi.fn(async (mode) => {
-      state = makeShellState(mode);
-      for (const fn of listeners) fn(state);
-      return state;
-    }),
-    startOAuthWindow: vi.fn(async () => state),
-    openOAuthSystemBrowser: vi.fn(async () => state),
-    submitOAuthRedirectUrl: vi.fn(async () => state),
-    retryAuthSession: vi.fn(async () => state),
-    signOut: vi.fn(async () => state),
-    setFProviderUrl: vi.fn(async () => state),
-    setDiscordClientId: vi.fn(async () => state),
-    setGracePeriodSec: vi.fn(async () => state),
-    refreshFriendList: vi.fn(async () => state),
-    selectTargetProfile: vi.fn(async () => state),
-    openFullWindow: vi.fn(async () => {}),
-    hidePopover: vi.fn(async () => {}),
-    quit: vi.fn(async () => {}),
-    subscribe: vi.fn((listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    }),
-  };
-
-  window.nxrpc = api;
-  return {
-    api,
-    pushState: (next: AppShellState) => {
-      state = next;
-      for (const fn of listeners) fn(next);
-    },
   };
 }
 
@@ -190,10 +38,10 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     vi.useRealTimers();
   });
 
-  it('renders Live state with Discord Card First layout, console badge, 1s ticking timer, and footer actions', async () => {
+  it('renders Live state with Discord Card First layout, console badge, 1s ticking Play Session clock, and footer actions', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_700_000_000_000);
-    installStubBridge(makeShellState('live'));
+    installNxrpcBridge(makePopoverState('live'));
 
     render(<App view="popover" />);
     await act(async () => {});
@@ -219,7 +67,7 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     ['paused', 'Paused', 'Mario Kart World'],
     ['idle', 'Idle', 'Not in a game'],
   ])('renders %s PreviewMode state accurately without playtime fields', async (mode, expectedBadge, expectedTitle) => {
-    installStubBridge(makeShellState(mode));
+    installNxrpcBridge(makePopoverState(mode));
 
     const { container } = render(<App view="popover" />);
 
@@ -231,7 +79,7 @@ describe('Variant B Popover via window.nxrpc seam', () => {
 
   it('invokes window.nxrpc controls, toggles switches, handles ⌘O / Escape, and updates on pushed state', async () => {
     const user = userEvent.setup();
-    const { api, pushState } = installStubBridge(makeShellState('live'));
+    const { api, publish } = installNxrpcBridge(makePopoverState('live'));
 
     render(<App view="popover" />);
     expect(await screen.findByText('Mario Kart World')).toBeInTheDocument();
@@ -264,19 +112,19 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     expect(api.quit).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      pushState(makeShellState('discord_offline'));
+      publish(makePopoverState('discord_offline'));
     });
     expect(screen.getByText('The Legend of Zelda: Tears of the Kingdom')).toBeInTheDocument();
     expect(screen.getByText('Discord Offline')).toBeInTheDocument();
   });
 
-  it('ticks Grace Period countdown and elapsed timer every second, and surfaces backoff and Target Profile not found banners', async () => {
+  it('ticks Grace Period countdown and Play Session elapsed clock every second, and surfaces backoff and Target Profile not found banners', async () => {
     vi.useFakeTimers();
     const baseNow = 1_700_000_000_000;
     vi.setSystemTime(baseNow);
 
-    const { api, pushState } = installStubBridge(
-      makeShellState('grace', {
+    const { api, publish } = installNxrpcBridge(
+      makePopoverState('grace', {
         preview: {
           startedAtEpochMs: baseNow - 125_000, // 02:05
           graceRemainingSec: 180,
@@ -302,8 +150,8 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     expect(screen.getByText(/Synced 1s ago/)).toBeInTheDocument();
 
     await act(async () => {
-      pushState({
-        ...makeShellState('live'),
+      publish({
+        ...makePopoverState('live'),
         polling: {
           status: 'backoff',
           intervalSec: 60,
@@ -317,8 +165,8 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     expect(screen.getByRole('button', { name: /Rate limited by Nintendo \(HTTP 429\)/i })).toBeInTheDocument();
 
     await act(async () => {
-      pushState({
-        ...makeShellState('idle'),
+      publish({
+        ...makePopoverState('idle'),
         target: {
           selectedNsaId: 'nsa-missing',
           profile: null,
@@ -336,8 +184,8 @@ describe('Variant B Popover via window.nxrpc seam', () => {
   });
 
   it('renders https artwork img and falls back safely when imageUri is non-https', async () => {
-    const { pushState } = installStubBridge(
-      makeShellState('live', {
+    const { publish } = installNxrpcBridge(
+      makePopoverState('live', {
         preview: {
           imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
         },
@@ -349,8 +197,8 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     expect(img.src).toBe('https://img-eshop.cdn.nintendo.net/i/mkw.jpg');
 
     await act(async () => {
-      pushState(
-        makeShellState('live', {
+      publish(
+        makePopoverState('live', {
           preview: {
             imageUri: 'http://insecure.example.com/mkw.jpg',
           },

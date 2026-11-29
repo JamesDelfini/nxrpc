@@ -1,227 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
-import type { DiscordActivityInput, DiscordTransport } from '../../src/main/discordTransport';
-import type {
-  ElectronHost,
-  HostImage,
-  HostOAuthWindow,
-  HostTray,
-  HostWindow,
-  HostWindowOptions,
-  OAuthWindowOptions,
-  Rectangle,
-} from '../../src/main/electronHost';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import type { AppShellState } from '../../src/shared/types';
-
-function createDiscordRuntimeHarness(options: {
-  dataDir?: string;
-  discordOnline?: boolean;
-  failNextConnect?: boolean;
-  fetchImpl: typeof globalThis.fetch;
-}) {
-  const dataDir = options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-ticket05-'));
-  let discordOnline = options.discordOnline ?? true;
-  let connected = false;
-  let connectedClientId: string | null = null;
-  let failNextConnect = options.failNextConnect ?? false;
-  const disconnectListeners = new Set<() => void>();
-
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
-  const sentMessages: Array<{ kind: 'popover' | 'full'; channel: string; payload: AppShellState }> = [];
-  const connectCalls: string[] = [];
-  const disconnectCalls: number[] = [];
-  const discordEvents: Array<{ type: 'set'; activity: DiscordActivityInput } | { type: 'clear' }> = [];
-
-  const makeWindow = (winOpts: HostWindowOptions): HostWindow => {
-    let visible = winOpts.show;
-    let destroyed = false;
-    let bounds: Rectangle = { x: 0, y: 0, width: winOpts.width, height: winOpts.height };
-    const closeListeners: Array<(event: { preventDefault: () => void }) => void> = [];
-    return {
-      loadView: async () => {},
-      show: () => {
-        visible = true;
-      },
-      hide: () => {
-        visible = false;
-      },
-      focus: () => {},
-      close: () => {
-        let prevented = false;
-        for (const fn of closeListeners) fn({ preventDefault: () => (prevented = true) });
-        if (!prevented) {
-          destroyed = true;
-          visible = false;
-        }
-      },
-      destroy: () => {
-        destroyed = true;
-        visible = false;
-      },
-      isVisible: () => visible,
-      isDestroyed: () => destroyed,
-      setBounds: (next) => {
-        bounds = { ...bounds, ...next };
-      },
-      getBounds: () => bounds,
-      send: (channel, payload) => {
-        sentMessages.push({
-          kind: winOpts.kind,
-          channel,
-          payload: payload as AppShellState,
-        });
-      },
-      onClose: (fn) => closeListeners.push(fn),
-      onClosed: () => {},
-      onBlur: () => {},
-    };
-  };
-
-  const host: ElectronHost = {
-    requestSingleInstanceLock: () => true,
-    onSecondInstance: () => {},
-    onBeforeQuit: () => {},
-    onWindowAllClosed: () => {},
-    quit: () => {},
-    setDockVisible: () => {},
-    setLaunchAtLogin: () => {},
-    createWindow: makeWindow,
-    createOAuthWindow: (_opts: OAuthWindowOptions): HostOAuthWindow => ({
-      loadURL: async () => {},
-      focus: () => {},
-      close: () => {},
-      destroy: () => {},
-      isDestroyed: () => false,
-      onWillRedirect: () => {},
-      onWillNavigate: () => {},
-      onClosed: () => {},
-    }),
-    createTemplateImage: (): HostImage => ({
-      setTemplateImage: () => {},
-      isTemplateImage: () => true,
-    }),
-    createTray: (): HostTray => ({
-      onClick: () => {},
-      onRightClick: () => {},
-      getBounds: () => ({ x: 1000, y: 0, width: 24, height: 22 }),
-      popUpContextMenu: () => {},
-      setToolTip: () => {},
-      destroy: () => {},
-    }),
-    getWorkAreaForPoint: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
-    handleIpc: (channel, handler) => {
-      ipcHandlers.set(channel, handler);
-    },
-    removeIpcHandler: (channel) => {
-      ipcHandlers.delete(channel);
-    },
-    getUserDataPath: () => dataDir,
-    openExternal: async () => {},
-    clearPartitionStorage: async () => {},
-    safeStorage: {
-      isAsyncEncryptionAvailable: async () => true,
-      encryptStringAsync: async (plainText) =>
-        Buffer.from(`enc-v1:${Buffer.from(plainText, 'utf8').toString('base64')}`, 'utf8'),
-      decryptStringAsync: async (encrypted) => {
-        const raw = encrypted.toString('utf8');
-        if (!raw.startsWith('enc-v1:')) throw new Error('Invalid vault blob');
-        return {
-          result: Buffer.from(raw.slice('enc-v1:'.length), 'base64').toString('utf8'),
-          shouldReEncrypt: false,
-        };
-      },
-    },
-    now: () => Date.now(),
-  };
-
-  const discordTransport: DiscordTransport = {
-    isConnected: () => connected,
-    connect: async (clientId: string) => {
-      connectCalls.push(clientId);
-      if (!discordOnline || failNextConnect) {
-        failNextConnect = false;
-        connected = false;
-        throw new Error('Could not connect to Discord client');
-      }
-      connected = true;
-      connectedClientId = clientId;
-    },
-    disconnect: async () => {
-      disconnectCalls.push(Date.now());
-      connected = false;
-      connectedClientId = null;
-    },
-    setActivity: async (activity) => {
-      if (!connected) {
-        throw new Error('Discord IPC is not connected');
-      }
-      discordEvents.push({ type: 'set', activity });
-    },
-    clearActivity: async () => {
-      if (!connected) return;
-      discordEvents.push({ type: 'clear' });
-    },
-    onDisconnected: (listener) => {
-      disconnectListeners.add(listener);
-      return () => {
-        disconnectListeners.delete(listener);
-      };
-    },
-  };
-
-  const invoke = async <T = AppShellState>(channel: string, ...args: unknown[]): Promise<T> => {
-    const handler = ipcHandlers.get(channel);
-    if (!handler) {
-      throw new Error(`Missing IPC handler: ${channel}`);
-    }
-    return (await handler({}, ...args)) as T;
-  };
-
-  return {
-    dataDir,
-    host,
-    discordTransport,
-    sentMessages,
-    connectCalls,
-    disconnectCalls,
-    discordEvents,
-    getConnectedClientId: () => connectedClientId,
-    setDiscordOnline: (next: boolean) => {
-      discordOnline = next;
-    },
-    simulateUnexpectedDisconnect: () => {
-      discordOnline = false;
-      connected = false;
-      connectedClientId = null;
-      for (const listener of [...disconnectListeners]) {
-        listener();
-      }
-    },
-    invoke,
-  };
-}
-
-function seedAuthenticatedVault(dataDir: string, targetNsaId = 'nsa-target') {
-  const vaultPayload = {
-    sessionToken: 'sess-t5',
-    coralAccessToken: 'coral-t5-v1',
-    coralTokenExpiresAtMs: Date.now() + 7_200_000,
-    activeFProvider: 'imink',
-    watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherT5' },
-    nsoVersion: '2.10.1',
-  };
-  const encoded = Buffer.from(JSON.stringify(vaultPayload), 'utf8').toString('base64');
-  fs.writeFileSync(path.join(dataDir, 'auth-session.vault'), `enc-v1:${encoded}`, 'utf8');
-  fs.writeFileSync(
-    path.join(dataDir, 'settings.json'),
-    JSON.stringify({ fProviderCustomUrl: null, targetNsaId }, null, 2),
-    'utf8',
-  );
-}
+import { createRuntimeTestHarness, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
 const tempDirs: string[] = [];
 const activeRuntimes: AppRuntime[] = [];
@@ -272,7 +54,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: currentPresence,
                 },
@@ -285,9 +67,13 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createDiscordRuntimeHarness({ fetchImpl: mockFetch, discordOnline: true });
+    const harness = createRuntimeTestHarness({
+      fetchImpl: mockFetch,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     tempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
     const runtime = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -312,14 +98,17 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       },
     ]);
     expect(runtime.getState().preview.outgoingDiscordPayload).toEqual({
+      type: 0,
+      status_display_type: 2,
       details: 'Mario Kart World',
       state: 'Online Knockout Tour · 24 Players',
-      large_image: exact256Uri,
-      large_text: 'Mario Kart World',
-      small_image: 'badge_switch_2',
-      small_text: 'Nintendo Switch 2',
       timestamps: { start: Math.floor(t0 / 1000) },
-      status_display_type: 'Details',
+      assets: {
+        large_image: exact256Uri,
+        large_text: 'Mario Kart World',
+        small_image: 'badge_switch_2',
+        small_text: 'Nintendo Switch 2',
+      },
     });
 
     // Toggling Show sysDescription and Console Generation Badge off re-publishes without state/small_image
@@ -337,11 +126,14 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       },
     });
     expect(toggledOff.preview.outgoingDiscordPayload).toEqual({
+      type: 0,
+      status_display_type: 2,
       details: 'Mario Kart World',
-      large_image: exact256Uri,
-      large_text: 'Mario Kart World',
       timestamps: { start: Math.floor(t0 / 1000) },
-      status_display_type: 'Details',
+      assets: {
+        large_image: exact256Uri,
+        large_text: 'Mario Kart World',
+      },
     });
 
     // Turn toggles back on, and verify >256-char imageUri on Switch 2 falls back to switch2_default
@@ -376,13 +168,16 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       },
     });
     expect(overLimitState.preview.outgoingDiscordPayload).toEqual({
+      type: 0,
+      status_display_type: 2,
       details: 'Mario Kart World',
-      large_image: 'switch2_default',
-      large_text: 'Mario Kart World',
-      small_image: 'badge_switch_2',
-      small_text: 'Nintendo Switch 2',
       timestamps: { start: Math.floor(t0 / 1000) },
-      status_display_type: 'Details',
+      assets: {
+        large_image: 'switch2_default',
+        large_text: 'Mario Kart World',
+        small_image: 'badge_switch_2',
+        small_text: 'Nintendo Switch 2',
+      },
     });
 
     // Non-https imageUri on Switch 1 falls back to switch_default and maps Switch 1 small_image/small_text
@@ -418,7 +213,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     expect(serialized).not.toContain('firstPlayedAt');
   });
 
-  it('runs a 15-second auto-reconnect loop, preserves startedAt when Discord starts or restarts mid-session, and handles disconnects during Grace Period', async () => {
+  it('runs a 15-second auto-reconnect loop, preserves startedAt when Discord starts or restarts mid-Play Session, and handles disconnects during Grace Period', async () => {
     vi.useFakeTimers();
     const t0 = 1_700_000_000_000;
     vi.setSystemTime(t0);
@@ -446,7 +241,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: currentPresence,
                 },
@@ -459,9 +254,13 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createDiscordRuntimeHarness({ fetchImpl: mockFetch, discordOnline: false });
+    const harness = createRuntimeTestHarness({
+      fetchImpl: mockFetch,
+      supportsDiscordConnect: true,
+      discordOnline: false,
+    });
     tempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
     const runtime = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -477,7 +276,19 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     expect(runtime.getState().preview.mode).toBe('discord_offline');
     expect(runtime.getState().preview.startedAtEpochMs).toBe(t0);
     expect(runtime.getState().preview.outgoingDiscordPayload).toEqual({
-      queuedForDiscordReconnect: expect.objectContaining({ details: 'Mario Kart World' }),
+      queuedForDiscordReconnect: {
+        type: 0,
+        status_display_type: 2,
+        details: 'Mario Kart World',
+        state: 'Online Knockout Tour',
+        timestamps: { start: Math.floor(t0 / 1000) },
+        assets: {
+          large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+          large_text: 'Mario Kart World',
+          small_image: 'badge_switch_2',
+          small_text: 'Nintendo Switch 2',
+        },
+      },
     });
 
     // 14s later: must NOT retry before 15s
@@ -490,7 +301,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     expect(runtime.getState().preview.mode).toBe('discord_offline');
     expect(harness.discordEvents).toEqual([]);
 
-    // Discord launches -> after 15s reconnect fires, connects, and immediately pushes preserved startedAt = t0!
+    // Discord launches -> after 15s reconnect fires, connects, and immediately pushes preserved startedAt = t0
     harness.setDiscordOnline(true);
     await vi.advanceTimersByTimeAsync(14_000);
     expect(harness.connectCalls).toHaveLength(2);
@@ -511,7 +322,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     expect(harness.sentMessages.some((m) => m.kind === 'popover' && m.payload.preview.mode === 'live')).toBe(true);
     expect(harness.sentMessages.some((m) => m.kind === 'full' && m.payload.preview.mode === 'live')).toBe(true);
 
-    // Discord closes/restarts mid-session -> immediate transition to discord_offline, then reconnects at 15s
+    // Discord closes/restarts mid-Play Session -> immediate transition to discord_offline, then reconnects at 15s
     harness.sentMessages.length = 0;
     harness.simulateUnexpectedDisconnect();
     expect(runtime.getState().preview.mode).toBe('discord_offline');
@@ -533,7 +344,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       }),
     });
 
-    // Enter Grace Period while connected -> then Discord disconnects during Grace -> reconnects in Grace!
+    // Enter Grace Period while connected -> then Discord disconnects during Grace Period -> reconnects in Grace Period
     currentPresence = { state: 'ONLINE', updatedAt: 1700000045, logoutAt: 0, platform: 'Switch 2', game: {} };
     await harness.invoke(IPC_CHANNELS.POLL_NOW);
     expect(runtime.getState().preview.mode).toBe('grace');
@@ -582,7 +393,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: currentPresence,
                 },
@@ -595,9 +406,13 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createDiscordRuntimeHarness({ fetchImpl: mockFetch, discordOnline: true });
+    const harness = createRuntimeTestHarness({
+      fetchImpl: mockFetch,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     tempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
     const runtime = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -616,7 +431,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     expect(pausedState.preview.outgoingDiscordPayload).toBeNull();
     expect(harness.discordEvents.at(-1)).toEqual({ type: 'clear' });
 
-    // While paused, Target switches to Splatoon 3 at t1 -> snapshot updates, zero Discord publishing
+    // While paused, Target Profile switches to Splatoon 3 at t1 -> snapshot updates, zero Discord publishing
     const t1 = t0 + 30_000;
     currentPresence = {
       state: 'PLAYING',
@@ -635,7 +450,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     expect(runtime.getState().preview.mode).toBe('paused');
     expect(harness.discordEvents).toHaveLength(eventsCountWhilePaused);
 
-    // Discord disconnects while paused -> preview stays paused; resuming while Discord offline moves to discord_offline!
+    // Discord disconnects while paused -> preview stays paused; resuming while Discord offline moves to discord_offline
     harness.simulateUnexpectedDisconnect();
     expect(runtime.getState().preview.mode).toBe('paused');
 
@@ -658,7 +473,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       }),
     });
 
-    // Target enters Grace Period -> pausing during Grace immediately calls clearActivity
+    // Target Profile enters Grace Period -> pausing during Grace Period immediately calls clearActivity
     currentPresence = { state: 'ONLINE', updatedAt: 1700000060, logoutAt: 0, platform: 'Switch', game: {} };
     await harness.invoke(IPC_CHANNELS.POLL_NOW);
     expect(runtime.getState().preview.mode).toBe('grace');
@@ -709,7 +524,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: {
                     state: 'PLAYING',
@@ -732,9 +547,13 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createDiscordRuntimeHarness({ fetchImpl: mockFetch, discordOnline: true });
+    const harness = createRuntimeTestHarness({
+      fetchImpl: mockFetch,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     tempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
     const runtime1 = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',

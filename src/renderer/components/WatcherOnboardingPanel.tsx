@@ -59,7 +59,7 @@ export function WatcherOnboardingPanel({
           Link it once to a Switch profile so Nintendo enables friend-list presence visibility.
         </li>
         <li>
-          Add your main Switch as a friend on the Watcher Account.
+          Add your Target Profile as a friend on the Watcher Account.
         </li>
       </ol>
 

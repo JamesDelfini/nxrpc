@@ -1,16 +1,12 @@
 import { IPC_CHANNELS } from '../shared/ipc';
-import type { ActivityToggleSettings, AppShellState, PreviewMode } from '../shared/types';
+import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { createAuthController } from './authController';
+import { createDiscordController } from './discordController';
 import { createNoopDiscordTransport, type DiscordTransport } from './discordTransport';
 import type { ElectronHost, Rectangle } from './electronHost';
-import { createIdleTargetBase, PlaySessionStore } from './playSession';
+import { PlaySessionStore } from './playSession';
 import { createPollingController, type PollingController } from './pollingController';
-import {
-  createDefaultBasePresence,
-  sanitizeRawPresence,
-  toPresencePreviewState,
-  type SanitizedBasePresence,
-} from './previewState';
+import { createIdleBasePresence, toPresencePreviewState } from './previewState';
 import { SettingsStore } from './settingsStore';
 import { TokenVault } from './tokenVault';
 import { createSwitchTemplateRepresentations } from './trayIcon';
@@ -30,7 +26,6 @@ function computePopoverBounds(trayBounds: Rectangle, workArea: Rectangle): Recta
 
 export interface AppRuntimeOptions {
   preloadPath: string;
-  initialPresence?: Record<string, unknown>;
   vaultDir?: string;
   fetch?: typeof globalThis.fetch;
   discordTransport?: DiscordTransport;
@@ -54,14 +49,6 @@ export async function createAppRuntime(
   }
 
   let isQuitting = false;
-  const nowMs = host.now();
-  const parsed = options.initialPresence
-    ? sanitizeRawPresence(options.initialPresence, nowMs)
-    : { base: createDefaultBasePresence(nowMs), initialPaused: false };
-
-  const lastNonIdleTemplate: SanitizedBasePresence =
-    parsed.base.gameName !== null ? { ...parsed.base } : createDefaultBasePresence(nowMs);
-
   const dataDir = options.vaultDir ?? host.getUserDataPath();
   const fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const discordTransport = options.discordTransport ?? createNoopDiscordTransport();
@@ -71,7 +58,7 @@ export async function createAppRuntime(
   const persistedConfig = await settingsStore.load();
 
   let settings: ActivityToggleSettings = {
-    publishRpc: !parsed.initialPaused,
+    publishRpc: true,
     showSysDescription: persistedConfig.showSysDescription ?? true,
     showConsoleBadge: persistedConfig.showConsoleBadge ?? true,
     showInDock: persistedConfig.showInDock ?? false,
@@ -129,11 +116,23 @@ export async function createAppRuntime(
 
   let pollingController!: PollingController;
 
+  const discordController = createDiscordController({
+    discordTransport,
+    settingsStore,
+    getPublishContext: () => pollingController.getDiscordPublishContext(),
+    onConnectivityChanged: (connected) => {
+      pollingController.handleDiscordConnectivityChanged(connected);
+    },
+    onStateChanged: () => {
+      broadcastState();
+    },
+  });
+
   const authController = createAuthController({
     host,
     vault: new TokenVault(dataDir, host.safeStorage),
     settingsStore,
-    discordTransport,
+    clearDiscordPresence: () => discordController.clearPresence(),
     fetchFn,
     onStateChanged: () => {
       broadcastState();
@@ -149,12 +148,12 @@ export async function createAppRuntime(
   pollingController = createPollingController({
     host,
     authController,
+    discordController,
     settingsStore,
     playSessionStore,
-    discordTransport,
     fetchFn,
     randomFn,
-    initialBase: parsed.base,
+    initialBase: createIdleBasePresence(),
     getSettings: () => settings,
     onStateChanged: () => {
       broadcastState();
@@ -162,6 +161,7 @@ export async function createAppRuntime(
   });
 
   await authController.init();
+  await discordController.init(persistedConfig.discordClientId ?? null);
   await pollingController.init(persistedConfig);
 
   getState = (): AppShellState => {
@@ -176,7 +176,7 @@ export async function createAppRuntime(
       polling: pollingSnapshot.polling,
       gracePeriodSec: pollingSnapshot.gracePeriodSec,
       fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
-      discordClientId: pollingSnapshot.discordClientId,
+      discordClientId: discordController.getClientIdOverride(),
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
     };
@@ -269,39 +269,15 @@ export async function createAppRuntime(
     }
     const pausedJustNow = prevPublishRpc && !settings.publishRpc;
     if (pollingController.getSnapshot().target.selectedNsaId || pausedJustNow) {
-      await pollingController.syncDiscordActivity({ forceClear: pausedJustNow });
+      await discordController.syncActivity({ forceClear: pausedJustNow });
     }
-    return broadcastState();
-  };
-
-  const setPreviewStubMode = (mode: PreviewMode): AppShellState => {
-    const currentBase = pollingController.getActiveBase();
-    if (mode === 'paused') {
-      settings = { ...settings, publishRpc: false };
-      if (!currentBase.gameName) {
-        pollingController.setStubBase({ ...lastNonIdleTemplate, baseMode: 'live', graceRemainingSec: null });
-      }
-      return broadcastState();
-    }
-
-    settings = { ...settings, publishRpc: true };
-    if (mode === 'idle') {
-      pollingController.setStubBase(createIdleTargetBase(currentBase.targetName, currentBase.platform));
-      return broadcastState();
-    }
-
-    const source = currentBase.gameName ? currentBase : lastNonIdleTemplate;
-    pollingController.setStubBase({
-      ...source,
-      baseMode: mode,
-      graceRemainingSec: mode === 'grace' ? (source.graceRemainingSec ?? 138) : null,
-    });
     return broadcastState();
   };
 
   const quit = () => {
     isQuitting = true;
     pollingController.dispose();
+    discordController.dispose();
     for (const channel of Object.values(IPC_CHANNELS)) {
       if (channel !== IPC_CHANNELS.SHELL_STATE_CHANGED) {
         host.removeIpcHandler(channel);
@@ -322,9 +298,6 @@ export async function createAppRuntime(
     await pollingController.pollNow();
     return getState();
   });
-  host.handleIpc(IPC_CHANNELS.SET_PREVIEW_STUB_MODE, (_event, mode) =>
-    setPreviewStubMode(mode as PreviewMode),
-  );
   host.handleIpc(IPC_CHANNELS.START_OAUTH_WINDOW, async () => {
     await authController.startOAuthWindow();
     return getState();
@@ -350,7 +323,7 @@ export async function createAppRuntime(
     return getState();
   });
   host.handleIpc(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, async (_event, clientId) => {
-    await pollingController.setDiscordClientId(typeof clientId === 'string' ? clientId : null);
+    await discordController.setClientId(typeof clientId === 'string' ? clientId : null);
     return getState();
   });
   host.handleIpc(IPC_CHANNELS.SET_GRACE_PERIOD, async (_event, seconds) => {
@@ -399,6 +372,7 @@ export async function createAppRuntime(
   host.onBeforeQuit(() => {
     isQuitting = true;
     pollingController.dispose();
+    discordController.dispose();
   });
 
   host.onWindowAllClosed(() => {

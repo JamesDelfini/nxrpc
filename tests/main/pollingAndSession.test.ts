@@ -1,187 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
-import type { DiscordActivityInput, DiscordTransport } from '../../src/main/discordTransport';
-import type {
-  ElectronHost,
-  HostImage,
-  HostOAuthWindow,
-  HostTray,
-  HostWindow,
-  HostWindowOptions,
-  OAuthWindowOptions,
-  Rectangle,
-} from '../../src/main/electronHost';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import type { AppShellState } from '../../src/shared/types';
-
-function createRuntimeHarness(options: {
-  dataDir?: string;
-  discordConnected?: boolean;
-  fetchImpl: typeof globalThis.fetch;
-  random?: () => number;
-}) {
-  const dataDir = options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-ticket04-'));
-  let discordConnected = options.discordConnected ?? true;
-
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
-  const openedExternalUrls: string[] = [];
-  const discordEvents: Array<{ type: 'set'; activity: DiscordActivityInput } | { type: 'clear' }> = [];
-
-  const makeWindow = (winOpts: HostWindowOptions): HostWindow => {
-    let visible = winOpts.show;
-    let destroyed = false;
-    let bounds: Rectangle = { x: 0, y: 0, width: winOpts.width, height: winOpts.height };
-    const closeListeners: Array<(event: { preventDefault: () => void }) => void> = [];
-    return {
-      loadView: async () => {},
-      show: () => {
-        visible = true;
-      },
-      hide: () => {
-        visible = false;
-      },
-      focus: () => {},
-      close: () => {
-        let prevented = false;
-        for (const fn of closeListeners) fn({ preventDefault: () => (prevented = true) });
-        if (!prevented) {
-          destroyed = true;
-          visible = false;
-        }
-      },
-      destroy: () => {
-        destroyed = true;
-        visible = false;
-      },
-      isVisible: () => visible,
-      isDestroyed: () => destroyed,
-      setBounds: (next) => {
-        bounds = { ...bounds, ...next };
-      },
-      getBounds: () => bounds,
-      send: () => {},
-      onClose: (fn) => closeListeners.push(fn),
-      onClosed: () => {},
-      onBlur: () => {},
-    };
-  };
-
-  const host: ElectronHost = {
-    requestSingleInstanceLock: () => true,
-    onSecondInstance: () => {},
-    onBeforeQuit: () => {},
-    onWindowAllClosed: () => {},
-    quit: () => {},
-    setDockVisible: () => {},
-    setLaunchAtLogin: () => {},
-    createWindow: makeWindow,
-    createOAuthWindow: (_opts: OAuthWindowOptions): HostOAuthWindow => ({
-      loadURL: async () => {},
-      focus: () => {},
-      close: () => {},
-      destroy: () => {},
-      isDestroyed: () => false,
-      onWillRedirect: () => {},
-      onWillNavigate: () => {},
-      onClosed: () => {},
-    }),
-    createTemplateImage: (): HostImage => ({
-      setTemplateImage: () => {},
-      isTemplateImage: () => true,
-    }),
-    createTray: (): HostTray => ({
-      onClick: () => {},
-      onRightClick: () => {},
-      getBounds: () => ({ x: 1000, y: 0, width: 24, height: 22 }),
-      popUpContextMenu: () => {},
-      setToolTip: () => {},
-      destroy: () => {},
-    }),
-    getWorkAreaForPoint: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
-    handleIpc: (channel, handler) => {
-      ipcHandlers.set(channel, handler);
-    },
-    removeIpcHandler: (channel) => {
-      ipcHandlers.delete(channel);
-    },
-    getUserDataPath: () => dataDir,
-    openExternal: async (url) => {
-      openedExternalUrls.push(url);
-    },
-    clearPartitionStorage: async () => {},
-    safeStorage: {
-      isAsyncEncryptionAvailable: async () => true,
-      encryptStringAsync: async (plainText) =>
-        Buffer.from(`enc-v1:${Buffer.from(plainText, 'utf8').toString('base64')}`, 'utf8'),
-      decryptStringAsync: async (encrypted) => {
-        const raw = encrypted.toString('utf8');
-        if (!raw.startsWith('enc-v1:')) throw new Error('Invalid vault blob');
-        return {
-          result: Buffer.from(raw.slice('enc-v1:'.length), 'base64').toString('utf8'),
-          shouldReEncrypt: false,
-        };
-      },
-    },
-    now: () => Date.now(),
-  };
-
-  const discordTransport: DiscordTransport = {
-    isConnected: () => discordConnected,
-    setActivity: async (activity) => {
-      discordEvents.push({ type: 'set', activity });
-    },
-    clearActivity: async () => {
-      discordEvents.push({ type: 'clear' });
-    },
-  };
-
-  const invoke = async <T = AppShellState>(channel: string, ...args: unknown[]): Promise<T> => {
-    const handler = ipcHandlers.get(channel);
-    if (!handler) {
-      throw new Error(`Missing IPC handler: ${channel}`);
-    }
-    return (await handler({}, ...args)) as T;
-  };
-
-  return {
-    dataDir,
-    host,
-    discordTransport,
-    openedExternalUrls,
-    discordEvents,
-    setDiscordConnected: (next: boolean) => {
-      discordConnected = next;
-    },
-    invoke,
-  };
-}
-
-function seedAuthenticatedVault(
-  dataDir: string,
-  options: { targetNsaId?: string | null; coralTokenExpiresAtMs?: number | null } = {},
-) {
-  const vaultPayload = {
-    sessionToken: 'sess-t4',
-    coralAccessToken: 'coral-t4-v1',
-    coralTokenExpiresAtMs: options.coralTokenExpiresAtMs ?? Date.now() + 7_200_000,
-    activeFProvider: 'imink',
-    watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherT4' },
-    nsoVersion: '2.10.1',
-  };
-  const encoded = Buffer.from(JSON.stringify(vaultPayload), 'utf8').toString('base64');
-  fs.writeFileSync(path.join(dataDir, 'auth-session.vault'), `enc-v1:${encoded}`, 'utf8');
-
-  if (options.targetNsaId !== undefined) {
-    fs.writeFileSync(
-      path.join(dataDir, 'settings.json'),
-      JSON.stringify({ fProviderCustomUrl: null, targetNsaId: options.targetNsaId }, null, 2),
-      'utf8',
-    );
-  }
-}
+import { createRuntimeTestHarness, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
 const tempDirs: string[] = [];
 const activeRuntimes: AppRuntime[] = [];
@@ -197,7 +19,7 @@ afterEach(() => {
 });
 
 describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Main seam)', () => {
-  it('polls /v3/Friend/List every 30s when PLAYING, slows to 60s when ONLINE/INACTIVE/OFFLINE, and resets timer on manual Poll Now', async () => {
+  it('polls /v3/Friend/List every 30s when PLAYING, slows to 60s when ONLINE/INACTIVE/OFFLINE, and resets poll schedule on manual Poll Now', async () => {
     vi.useFakeTimers();
     const t0 = 1_700_000_000_000;
     vi.setSystemTime(t0);
@@ -222,8 +44,8 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
-                  imageUri: 'https://cdn.example.com/main.png',
+                  name: 'Alex Switch',
+                  imageUri: 'https://cdn.example.com/alex.png',
                   presence: currentPresence,
                 },
               ],
@@ -235,7 +57,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createRuntimeHarness({ fetchImpl: mockFetch });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
@@ -247,7 +69,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     }))!;
     activeRuntimes.push(runtime);
 
-    // Initial startup fetch ran once; target is ONLINE -> 60s adaptive interval
+    // Initial startup fetch ran once; Target Profile is ONLINE -> 60s adaptive interval
     expect(friendPollCount).toBe(1);
     expect(runtime.getState().polling.status).toBe('active');
     expect(runtime.getState().polling.intervalSec).toBe(60);
@@ -261,13 +83,13 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(friendPollCount).toBe(2);
     expect(runtime.getState().polling.intervalSec).toBe(60);
 
-    // Target switches to INACTIVE -> still 60s
+    // Target Profile switches to INACTIVE -> still 60s
     currentPresence = { state: 'INACTIVE', updatedAt: 1700000060, logoutAt: 0, platform: 'Switch', game: {} };
     await vi.advanceTimersByTimeAsync(60_000);
     expect(friendPollCount).toBe(3);
     expect(runtime.getState().polling.intervalSec).toBe(60);
 
-    // Target starts PLAYING -> manual Poll Now triggers immediate fetch and switches schedule to 30s
+    // Target Profile starts PLAYING -> manual Poll Now triggers immediate fetch and switches schedule to 30s
     currentPresence = {
       state: 'PLAYING',
       updatedAt: 1700000140,
@@ -290,7 +112,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(manualState.polling.intervalSec).toBe(30);
     expect(manualState.preview.syncedSecondsAgo).toBe(0);
 
-    // 29s after manual Poll Now: must NOT fire yet (timer was reset on manual Poll Now)
+    // 29s after manual Poll Now: must NOT fire yet (poll schedule was reset on manual Poll Now)
     await vi.advanceTimersByTimeAsync(29_000);
     expect(friendPollCount).toBe(4);
     expect(runtime.getState().preview.syncedSecondsAgo).toBe(29);
@@ -322,7 +144,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
             friends: [
               {
                 nsaId: 'nsa-target',
-                name: 'Main Switch',
+                name: 'Alex Switch',
                 imageUri: null,
                 presence: { state: 'ONLINE', updatedAt: 1700000000, logoutAt: 0, platform: 'Switch', game: {} },
               },
@@ -341,11 +163,10 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createRuntimeHarness({ fetchImpl: mockFetch });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
-    // Fix random = 0.5 first to verify exact nominal progression 1m -> 2m -> 5m -> 15m -> 15m
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
     const runtime = (await createAppRuntime(harness.host, {
@@ -392,14 +213,14 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(runtime.getState().polling.consecutiveFailures).toBe(4);
     expect(runtime.getState().polling.backoffUntilMs).toBe(Date.now() + 900_000);
 
-    // 5th failure -> stays capped at 15m (even if random = 1.0!)
+    // 5th failure -> stays capped at 15m (even if random = 1.0)
     randomSpy.mockReturnValue(1.0);
     await vi.advanceTimersByTimeAsync(900_000);
     expect(friendPollCount).toBe(6);
     expect(runtime.getState().polling.consecutiveFailures).toBe(5);
     expect(runtime.getState().polling.backoffUntilMs).toBe(Date.now() + 900_000);
 
-    // Verify jitter actually varies delay below cap (e.g. random=0 -> 0.85 * 15m = 765s)
+    // Verify jitter actually varies delay below cap (random=0 -> 0.85 * 15m = 765s)
     randomSpy.mockReturnValue(0);
     nextResponse = () => new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 });
     await vi.advanceTimersByTimeAsync(900_000);
@@ -415,7 +236,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
             friends: [
               {
                 nsaId: 'nsa-target',
-                name: 'Main Switch',
+                name: 'Alex Switch',
                 imageUri: null,
                 presence: { state: 'ONLINE', updatedAt: 1700001000, logoutAt: 0, platform: 'Switch', game: {} },
               },
@@ -464,7 +285,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
             friends: [
               {
                 nsaId: 'nsa-target',
-                name: 'Main Switch',
+                name: 'Alex Switch',
                 imageUri: null,
                 presence: { state: 'ONLINE', updatedAt: 1700002000, logoutAt: 0, platform: 'Switch', game: {} },
               },
@@ -479,7 +300,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     randomSpy.mockRestore();
   });
 
-  it('pauses polling on transient f-provider/network errors during Coral refresh while keeping session_token, and invalidates only on invalid_grant', async () => {
+  it('pauses polling on transient f-provider/network errors during Coral Auth Session refresh while keeping session_token, and invalidates only on invalid_grant', async () => {
     vi.useFakeTimers();
     const t0 = 1_700_000_000_000;
     vi.setSystemTime(t0);
@@ -541,7 +362,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: {
                     state: 'PLAYING',
@@ -563,7 +384,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createRuntimeHarness({ fetchImpl: mockFetch });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, {
       targetNsaId: 'nsa-target',
@@ -595,7 +416,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     await vi.advanceTimersByTimeAsync(300_000);
     expect(friendPollCount).toBe(1);
 
-    // Provider recovers -> Poll Now / Retry restores Coral session & resumes 30s polling
+    // Provider recovers -> Poll Now / Retry restores Coral Auth Session & resumes 30s polling
     fProviderOutage = false;
     const recovered = await harness.invoke(IPC_CHANNELS.POLL_NOW);
     expect(recovered.auth.status).toBe('authenticated');
@@ -649,7 +470,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: currentPresence,
                 },
@@ -662,7 +483,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createRuntimeHarness({ fetchImpl: mockFetch, discordConnected: true });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
@@ -688,7 +509,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       },
     ]);
 
-    // At +30s, Switch briefly sleeps / Wi-Fi drops -> reports ONLINE -> enters 3m Grace Period!
+    // At +30s, Switch briefly sleeps / Wi-Fi drops -> reports ONLINE -> enters 3m Grace Period
     currentPresence = {
       state: 'ONLINE',
       updatedAt: 1700000030,
@@ -709,13 +530,13 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
 
     // At +90s (60s into Grace Period), still ONLINE -> graceRemainingSec counts down, startedAt preserved
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(friendPollCount).toBe(4); // Polled at +60s and +90s (every 30s!)
+    expect(friendPollCount).toBe(4); // Polled at +60s and +90s (every 30s)
     const midGrace = runtime.getState();
     expect(midGrace.preview.mode).toBe('grace');
     expect(midGrace.preview.graceRemainingSec).toBe(120);
     expect(midGrace.preview.startedAtEpochMs).toBe(t0);
 
-    // At +120s, same title (matched via shopUri) resumes PLAYING -> returns to live with original startedAt!
+    // At +120s, same title (matched via shopUri) resumes PLAYING -> returns to live with original startedAt
     currentPresence = {
       state: 'PLAYING',
       updatedAt: 1700000120,
@@ -735,7 +556,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(resumed.preview.graceRemainingSec).toBeNull();
     expect(resumed.preview.sysDescription).toBe('Grand Prix · 150cc');
 
-    // Switch directly to a different title (matched via shopUri || name, using name when shopUri is absent) -> immediate 00:00 reset!
+    // Switch directly to a different title (matched via shopUri || name, using name when shopUri is absent) -> immediate 00:00 reset
     currentPresence = {
       state: 'PLAYING',
       updatedAt: 1700000150,
@@ -762,7 +583,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       }),
     });
 
-    // Configure Grace Period to 60s via IPC, then leave PLAYING -> expires cleanly at 60s!
+    // Configure Grace Period to 60s via IPC, then leave PLAYING -> expires cleanly at 60s
     const updatedCfg = await harness.invoke(IPC_CHANNELS.SET_GRACE_PERIOD, 60);
     expect(updatedCfg.gracePeriodSec).toBe(60);
 
@@ -775,7 +596,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(runtime.getState().preview.mode).toBe('grace');
     expect(runtime.getState().preview.graceRemainingSec).toBe(1);
 
-    // At 60s -> Grace Period expires -> ends Play Session, clears Discord, slows polling to 60s!
+    // At 60s -> Grace Period expires -> ends Play Session, clears Discord, slows polling to 60s
     await vi.advanceTimersByTimeAsync(1_000);
     const expired = runtime.getState();
     expect(expired.preview.mode).toBe('idle');
@@ -786,13 +607,13 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(harness.discordEvents.at(-1)).toEqual({ type: 'clear' });
   });
 
-  it('persists Play Session metadata to disk, restores original startedAt across restart within Grace Period, and clears session when target disappears from friend list', async () => {
+  it('persists Play Session metadata to disk, restores original startedAt across restart within Grace Period, and clears Play Session when Target Profile disappears from friend list', async () => {
     vi.useFakeTimers();
     const t0 = 1_700_000_000_000;
     vi.setSystemTime(t0);
 
     let includeTarget = true;
-    let currentPresence: Record<string, unknown> = {
+    const currentPresence: Record<string, unknown> = {
       state: 'PLAYING',
       updatedAt: 1700000000,
       logoutAt: 0,
@@ -814,7 +635,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
           ? [
               {
                 nsaId: 'nsa-target',
-                name: 'Main Switch',
+                name: 'Alex Switch',
                 imageUri: null,
                 presence: currentPresence,
               },
@@ -822,7 +643,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
           : [
               {
                 nsaId: 'nsa-other',
-                name: 'Other Friend',
+                name: 'Other Profile',
                 imageUri: null,
                 presence: { state: 'ONLINE', updatedAt: 1700000000, logoutAt: 0, platform: 'Switch', game: {} },
               },
@@ -832,7 +653,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createRuntimeHarness({ fetchImpl: mockFetch, discordConnected: true });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
@@ -863,7 +684,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(persistedRaw).not.toContain('totalPlayTime');
     expect(persistedRaw).not.toContain('firstPlayedAt');
 
-    // Simulate app quit and relaunch 2 minutes after lastSeenPlayingAt (within 3m Grace Period!)
+    // Simulate app quit and relaunch 2 minutes after lastSeenPlayingAt (within 3m Grace Period)
     runtime1.quit();
     const tRestartWithinGrace = tLastSeen + 120_000;
     vi.setSystemTime(tRestartWithinGrace);
@@ -886,7 +707,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       }),
     });
 
-    // Quit and relaunch 4 minutes after lastSeenPlayingAt (beyond 3m Grace Period!) -> starts fresh at 00:00
+    // Quit and relaunch 4 minutes after lastSeenPlayingAt (beyond 3m Grace Period) -> starts fresh at 00:00
     runtime2.quit();
     const tRestartExpired = tRestartWithinGrace + 240_000;
     vi.setSystemTime(tRestartExpired);
@@ -902,7 +723,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(runtime3.getState().preview.mode).toBe('live');
     expect(runtime3.getState().preview.startedAtEpochMs).toBe(tRestartExpired);
 
-    // Target Profile disappears from /v3/Friend/List -> ends Play Session, deletes disk session, clears Discord, flags notFoundOnFriendList
+    // Target Profile disappears from /v3/Friend/List -> ends Play Session, deletes disk file, clears Discord, flags notFoundOnFriendList
     includeTarget = false;
     const missingState = await harness.invoke(IPC_CHANNELS.POLL_NOW);
     expect(missingState.target.notFoundOnFriendList).toBe(true);
@@ -941,7 +762,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: currentPresence,
                 },
@@ -954,7 +775,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       return new Response('{}', { status: 404 });
     });
 
-    const harness = createRuntimeHarness({ fetchImpl: mockFetch, discordConnected: true });
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
@@ -985,7 +806,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(runtime2.getState().gracePeriodSec).toBe(60);
     expect(runtime2.getState().polling.intervalSec).toBe(30);
 
-    // Next poll at +30s would be +70s (> 60s custom grace!), so test manual Poll Now at +50s (< 60s) -> restores t0!
+    // Manual Poll Now at +50s (< 60s custom Grace Period) -> restores t0
     currentPresence = {
       state: 'PLAYING',
       updatedAt: 1700000050,
@@ -1002,7 +823,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(resumed.preview.mode).toBe('live');
     expect(resumed.preview.startedAtEpochMs).toBe(t0);
 
-    // Relaunch 65s after lastSeenPlayingAt (> 60s custom Grace Period!) -> does NOT restore t0
+    // Relaunch 65s after lastSeenPlayingAt (> 60s custom Grace Period) -> does NOT restore t0
     const lastSeen = t0 + 50_000;
     runtime2.quit();
     vi.setSystemTime(lastSeen + 65_000);
@@ -1017,5 +838,101 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
 
     expect(runtime3.getState().gracePeriodSec).toBe(60);
     expect(runtime3.getState().preview.startedAtEpochMs).toBe(lastSeen + 65_000);
+  });
+
+  it('pauses polling without backoff when /v3/Friend/List returns HTTP 200 with non-zero Coral status other than 9404 (9403/9599), preserves session_token, and resumes on recovery', async () => {
+    vi.useFakeTimers();
+    const t0 = 1_700_000_000_000;
+    vi.setSystemTime(t0);
+
+    let friendPollCount = 0;
+    let mode: 'ok' | 'coral_9403' | 'coral_9599' = 'ok';
+
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+        friendPollCount += 1;
+        if (mode === 'coral_9403') {
+          return new Response(JSON.stringify({ status: 9403, errorMessage: 'Invalid version' }), {
+            status: 200,
+          });
+        }
+        if (mode === 'coral_9599') {
+          return new Response(JSON.stringify({ status: 9599, errorMessage: 'Attestation mismatch' }), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            status: 0,
+            result: {
+              friends: [
+                {
+                  nsaId: 'nsa-target',
+                  name: 'Alex Switch',
+                  imageUri: null,
+                  presence: { state: 'ONLINE', updatedAt: 1700000000, logoutAt: 0, platform: 'Switch 2', game: {} },
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch, discordConnected: true });
+    tempDirs.push(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
+    const vaultPath = path.join(harness.dataDir, 'auth-session.vault');
+
+    const runtime = (await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: mockFetch,
+      discordTransport: harness.discordTransport,
+    }))!;
+    activeRuntimes.push(runtime);
+
+    expect(friendPollCount).toBe(1);
+    expect(runtime.getState().polling.status).toBe('active');
+
+    // Coral 9403 on HTTP 200 -> pauses polling (not backoff), preserves session_token in vault
+    mode = 'coral_9403';
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(friendPollCount).toBe(2);
+
+    const paused9403 = runtime.getState();
+    expect(paused9403.polling.status).toBe('paused');
+    expect(paused9403.polling.consecutiveFailures).toBe(0);
+    expect(paused9403.polling.nextPollAtMs).toBeNull();
+    expect(paused9403.polling.backoffUntilMs).toBeNull();
+    expect(paused9403.polling.errorMessage).toMatch(/version mismatch|attestation/i);
+    expect(paused9403.polling.errorMessage).toMatch(/9403/);
+    expect(paused9403.polling.errorMessage).toMatch(/session_token is preserved/i);
+    expect(paused9403.auth.hasSessionToken).toBe(true);
+    expect(fs.existsSync(vaultPath)).toBe(true);
+
+    // Must remain paused with zero background polls while waiting
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(friendPollCount).toBe(2);
+
+    // Coral 9599 on manual Poll Now -> stays paused with actionable error and preserved vault
+    mode = 'coral_9599';
+    const paused9599 = await harness.invoke(IPC_CHANNELS.POLL_NOW);
+    expect(friendPollCount).toBe(3);
+    expect(paused9599.polling.status).toBe('paused');
+    expect(paused9599.polling.consecutiveFailures).toBe(0);
+    expect(paused9599.polling.errorMessage).toMatch(/9599/);
+    expect(paused9599.auth.hasSessionToken).toBe(true);
+    expect(fs.existsSync(vaultPath)).toBe(true);
+
+    // Recovers -> Poll Now resumes active polling cleanly
+    mode = 'ok';
+    const recovered = await harness.invoke(IPC_CHANNELS.POLL_NOW);
+    expect(friendPollCount).toBe(4);
+    expect(recovered.polling.status).toBe('active');
+    expect(recovered.polling.errorMessage).toBeNull();
   });
 });

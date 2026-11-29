@@ -1,277 +1,95 @@
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { createAppRuntime } from '../../src/main/appRuntime';
-import type {
-  ElectronHost,
-  HostImage,
-  HostOAuthWindow,
-  HostTray,
-  HostWindow,
-  HostWindowOptions,
-  OAuthNavigationEvent,
-  OAuthWindowOptions,
-  Rectangle,
-} from '../../src/main/electronHost';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import type { AppShellState, PreviewMode } from '../../src/shared/types';
+import type { AppShellState } from '../../src/shared/types';
+import { createRuntimeTestHarness, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
-function createFakeHost(options: { singleInstanceLock?: boolean } = {}) {
-  const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-runtime-test-'));
-  const dockCalls: boolean[] = [];
-  let quitCount = 0;
-  let secondInstanceListener: (() => void) | null = null;
-  let beforeQuitListener: (() => void) | null = null;
-  let windowAllClosedListener: (() => void) | null = null;
-  const createdWindows: Array<{ options: HostWindowOptions; win: FakeWindow }> = [];
-  const createdTrays: FakeTray[] = [];
-  const createdImages: Array<{
-    representations: Array<{ width: number; height: number; pngBuffer: Buffer; scaleFactor: number }>;
-    isTemplate: boolean;
-  }> = [];
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
+const createdTempDirs: string[] = [];
+const activeRuntimes: AppRuntime[] = [];
 
-  class FakeWindow implements HostWindow {
-    visible: boolean;
-    destroyed = false;
-    focusedCount = 0;
-    bounds: Rectangle;
-    loadedViews: string[] = [];
-    sentMessages: Array<{ channel: string; payload: unknown }> = [];
-    private closeListeners: Array<(event: { preventDefault: () => void }) => void> = [];
-    private closedListeners: Array<() => void> = [];
-    private blurListeners: Array<() => void> = [];
-
-    constructor(opts: HostWindowOptions) {
-      this.visible = opts.show;
-      this.bounds = { x: 0, y: 0, width: opts.width, height: opts.height };
-    }
-
-    async loadView(view: 'popover' | 'full') {
-      this.loadedViews.push(view);
-    }
-    show() {
-      this.visible = true;
-    }
-    hide() {
-      this.visible = false;
-    }
-    focus() {
-      this.focusedCount += 1;
-    }
-    close() {
-      let prevented = false;
-      for (const listener of this.closeListeners) {
-        listener({
-          preventDefault: () => {
-            prevented = true;
-          },
-        });
-      }
-      if (!prevented) {
-        this.destroyed = true;
-        this.visible = false;
-        for (const listener of this.closedListeners) {
-          listener();
-        }
-      }
-    }
-    destroy() {
-      this.destroyed = true;
-      this.visible = false;
-    }
-    isVisible() {
-      return this.visible;
-    }
-    isDestroyed() {
-      return this.destroyed;
-    }
-    setBounds(next: Partial<Rectangle>) {
-      this.bounds = { ...this.bounds, ...next };
-    }
-    getBounds() {
-      return this.bounds;
-    }
-    send(channel: string, payload: unknown) {
-      this.sentMessages.push({ channel, payload });
-    }
-    onClose(listener: (event: { preventDefault: () => void }) => void) {
-      this.closeListeners.push(listener);
-    }
-    onClosed(listener: () => void) {
-      this.closedListeners.push(listener);
-    }
-    onBlur(listener: () => void) {
-      this.blurListeners.push(listener);
-    }
-    triggerBlur() {
-      for (const listener of this.blurListeners) {
-        listener();
-      }
-    }
+afterEach(() => {
+  for (const rt of activeRuntimes.splice(0)) {
+    rt.quit();
   }
-
-  class FakeTray implements HostTray {
-    destroyed = false;
-    tooltip: string;
-    bounds: Rectangle = { x: 1120, y: 0, width: 28, height: 22 };
-    private clickListeners: Array<() => void> = [];
-    private rightClickListeners: Array<() => void> = [];
-    poppedMenus: Array<Array<{ label: string; accelerator?: string; click: () => void } | { type: 'separator' }>> = [];
-
-    constructor(public image: HostImage, tooltip: string) {
-      this.tooltip = tooltip;
-    }
-    onClick(listener: () => void) {
-      this.clickListeners.push(listener);
-    }
-    onRightClick(listener: () => void) {
-      this.rightClickListeners.push(listener);
-    }
-    getBounds() {
-      return this.bounds;
-    }
-    popUpContextMenu(items: Array<{ label: string; accelerator?: string; click: () => void } | { type: 'separator' }>) {
-      this.poppedMenus.push(items);
-    }
-    setToolTip(tooltip: string) {
-      this.tooltip = tooltip;
-    }
-    destroy() {
-      this.destroyed = true;
-    }
-    triggerClick() {
-      for (const listener of this.clickListeners) listener();
-    }
-    triggerRightClick() {
-      for (const listener of this.rightClickListeners) listener();
-    }
+  vi.useRealTimers();
+  for (const dir of createdTempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-
-  const host: ElectronHost = {
-    requestSingleInstanceLock: () => options.singleInstanceLock ?? true,
-    onSecondInstance: (listener) => {
-      secondInstanceListener = listener;
-    },
-    onBeforeQuit: (listener) => {
-      beforeQuitListener = listener;
-    },
-    onWindowAllClosed: (listener) => {
-      windowAllClosedListener = listener;
-    },
-    quit: () => {
-      quitCount += 1;
-    },
-    setDockVisible: (visible) => {
-      dockCalls.push(visible);
-    },
-    setLaunchAtLogin: () => {},
-    createWindow: (winOpts) => {
-      const win = new FakeWindow(winOpts);
-      createdWindows.push({ options: winOpts, win });
-      return win;
-    },
-    createOAuthWindow: (_oauthOpts: OAuthWindowOptions): HostOAuthWindow => ({
-      loadURL: async () => {},
-      focus: () => {},
-      close: () => {},
-      destroy: () => {},
-      isDestroyed: () => false,
-      onWillRedirect: (_listener: (event: OAuthNavigationEvent) => void) => {},
-      onWillNavigate: (_listener: (event: OAuthNavigationEvent) => void) => {},
-      onClosed: () => {},
-    }),
-    createTemplateImage: (representations) => {
-      const record = { representations, isTemplate: false };
-      createdImages.push(record);
-      return {
-        setTemplateImage: (isTemplate) => {
-          record.isTemplate = isTemplate;
-        },
-        isTemplateImage: () => record.isTemplate,
-      };
-    },
-    createTray: (image, tooltip) => {
-      const tray = new FakeTray(image, tooltip);
-      createdTrays.push(tray);
-      return tray;
-    },
-    getWorkAreaForPoint: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
-    handleIpc: (channel, handler) => {
-      ipcHandlers.set(channel, handler);
-    },
-    removeIpcHandler: (channel) => {
-      ipcHandlers.delete(channel);
-    },
-    getUserDataPath: () => tempDataDir,
-    openExternal: async () => {},
-    clearPartitionStorage: async () => {},
-    safeStorage: {
-      isAsyncEncryptionAvailable: async () => true,
-      encryptStringAsync: async (plainText) => Buffer.from(plainText, 'utf8'),
-      decryptStringAsync: async (encrypted) => ({
-        result: encrypted.toString('utf8'),
-        shouldReEncrypt: false,
-      }),
-    },
-    now: () => 1_700_000_000_000,
-  };
-
-  return {
-    host,
-    dockCalls,
-    getQuitCount: () => quitCount,
-    createdWindows,
-    createdTrays,
-    createdImages,
-    ipcHandlers,
-    triggerSecondInstance: () => secondInstanceListener?.(),
-    triggerBeforeQuit: () => beforeQuitListener?.(),
-    triggerWindowAllClosed: () => windowAllClosedListener?.(),
-  };
-}
+});
 
 describe('createAppRuntime', () => {
   it('quits immediately without creating tray or windows when single-instance lock fails', async () => {
-    const fake = createFakeHost({ singleInstanceLock: false });
+    const harness = createRuntimeTestHarness({ singleInstanceLock: false });
+    createdTempDirs.push(harness.dataDir);
 
-    const runtime = await createAppRuntime(fake.host, { preloadPath: '/app/preload.cjs' });
+    const runtime = await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' });
 
     expect(runtime).toBeNull();
-    expect(fake.getQuitCount()).toBe(1);
-    expect(fake.createdWindows).toHaveLength(0);
-    expect(fake.createdTrays).toHaveLength(0);
+    expect(harness.getQuitCount()).toBe(1);
+    expect(harness.createdWindows).toHaveLength(0);
+    expect(harness.createdTrays).toHaveLength(0);
+  });
+
+  it('boots unauthenticated / unselected launches cleanly into idle without Preview Mode Stub IPC or fake game data', async () => {
+    const harness = createRuntimeTestHarness();
+    createdTempDirs.push(harness.dataDir);
+
+    const runtime = (await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(runtime);
+
+    const initial = runtime.getState();
+    expect(initial.auth.status).toBe('unauthenticated');
+    expect(initial.preview).toEqual({
+      mode: 'idle',
+      targetName: 'Target Profile',
+      platform: null,
+      gameName: null,
+      sysDescription: null,
+      imageUri: null,
+      startedAtEpochMs: null,
+      graceRemainingSec: null,
+      graceExpiresAtEpochMs: null,
+      syncedSecondsAgo: 0,
+      syncedAtEpochMs: null,
+      outgoingDiscordPayload: null,
+    });
+    expect(harness.ipcHandlers.has('nxrpc:set-preview-stub-mode')).toBe(false);
+    expect(Object.values(IPC_CHANNELS)).not.toContain('nxrpc:set-preview-stub-mode');
   });
 
   it('hides Dock by default, keeps windows hidden on boot, and focuses Full Window on second-instance launch', async () => {
-    const fake = createFakeHost({ singleInstanceLock: true });
+    const harness = createRuntimeTestHarness({ singleInstanceLock: true });
+    createdTempDirs.push(harness.dataDir);
 
-    await createAppRuntime(fake.host, { preloadPath: '/app/preload.cjs' });
+    const runtime = (await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(runtime);
 
-    expect(fake.dockCalls).toEqual([false]);
-    expect(fake.createdTrays).toHaveLength(1);
+    expect(harness.dockCalls).toEqual([false]);
+    expect(harness.createdTrays).toHaveLength(1);
 
-    const fullEntry = fake.createdWindows.find((w) => w.options.kind === 'full');
-    const popoverEntry = fake.createdWindows.find((w) => w.options.kind === 'popover');
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full');
+    const popoverEntry = harness.createdWindows.find((w) => w.options.kind === 'popover');
     expect(fullEntry).toBeDefined();
     expect(popoverEntry).toBeDefined();
     expect(fullEntry!.win.isVisible()).toBe(false);
     expect(popoverEntry!.win.isVisible()).toBe(false);
 
-    fake.triggerSecondInstance();
+    harness.triggerSecondInstance();
 
     expect(fullEntry!.win.isVisible()).toBe(true);
     expect(fullEntry!.win.focusedCount).toBe(1);
   });
 
   it('enforces sandbox, contextIsolation, and nodeIntegration:false on every BrowserWindow', async () => {
-    const fake = createFakeHost();
+    const harness = createRuntimeTestHarness();
+    createdTempDirs.push(harness.dataDir);
 
-    await createAppRuntime(fake.host, { preloadPath: '/app/preload.cjs' });
+    const runtime = (await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(runtime);
 
-    expect(fake.createdWindows).toHaveLength(2);
-    for (const { options } of fake.createdWindows) {
+    expect(harness.createdWindows).toHaveLength(2);
+    for (const { options } of harness.createdWindows) {
       expect(options.webPreferences).toEqual({
         preload: '/app/preload.cjs',
         sandbox: true,
@@ -282,9 +100,10 @@ describe('createAppRuntime', () => {
   });
 
   it('hides Full Window to tray on close without quitting, and cleans up on explicit quit', async () => {
-    const fake = createFakeHost();
-    const runtime = await createAppRuntime(fake.host, { preloadPath: '/app/preload.cjs' });
-    const fullEntry = fake.createdWindows.find((w) => w.options.kind === 'full')!;
+    const harness = createRuntimeTestHarness();
+    createdTempDirs.push(harness.dataDir);
+    const runtime = await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' });
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
 
     runtime!.openFullWindow();
     expect(fullEntry.win.isVisible()).toBe(true);
@@ -292,23 +111,25 @@ describe('createAppRuntime', () => {
     fullEntry.win.close();
     expect(fullEntry.win.isDestroyed()).toBe(false);
     expect(fullEntry.win.isVisible()).toBe(false);
-    expect(fake.getQuitCount()).toBe(0);
+    expect(harness.getQuitCount()).toBe(0);
 
-    fake.triggerWindowAllClosed();
-    expect(fake.getQuitCount()).toBe(0);
+    harness.triggerWindowAllClosed();
+    expect(harness.getQuitCount()).toBe(0);
 
     runtime!.quit();
-    expect(fake.createdTrays[0]!.destroyed).toBe(true);
+    expect(harness.createdTrays[0]!.destroyed).toBe(true);
     expect(fullEntry.win.isDestroyed()).toBe(true);
-    expect(fake.getQuitCount()).toBe(1);
+    expect(harness.getQuitCount()).toBe(1);
   });
 
   it('registers a monochrome PNG template tray icon and toggles anchored popover + context menu', async () => {
-    const fake = createFakeHost();
-    await createAppRuntime(fake.host, { preloadPath: '/app/preload.cjs' });
+    const harness = createRuntimeTestHarness();
+    createdTempDirs.push(harness.dataDir);
+    const runtime = (await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(runtime);
 
-    expect(fake.createdImages).toHaveLength(1);
-    const img = fake.createdImages[0]!;
+    expect(harness.createdImages).toHaveLength(1);
+    const img = harness.createdImages[0]!;
     expect(img.isTemplate).toBe(true);
     expect(img.representations.map((r) => [r.width, r.height, r.scaleFactor])).toEqual([
       [18, 18, 1],
@@ -318,9 +139,9 @@ describe('createAppRuntime', () => {
       expect(rep.pngBuffer.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     }
 
-    const tray = fake.createdTrays[0]!;
-    const popoverEntry = fake.createdWindows.find((w) => w.options.kind === 'popover')!;
-    const fullEntry = fake.createdWindows.find((w) => w.options.kind === 'full')!;
+    const tray = harness.createdTrays[0]!;
+    const popoverEntry = harness.createdWindows.find((w) => w.options.kind === 'popover')!;
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
 
     tray.triggerClick();
     expect(popoverEntry.win.isVisible()).toBe(true);
@@ -347,90 +168,155 @@ describe('createAppRuntime', () => {
     expect(fullEntry.win.isVisible()).toBe(true);
   });
 
-  it('registers IPC handlers, updates Dock/RPC settings, switches PreviewMode stubs, and strips totalPlayTime and firstPlayedAt', async () => {
-    const fake = createFakeHost();
-    await createAppRuntime(fake.host, {
-      preloadPath: '/app/preload.cjs',
-      initialPresence: {
-        mode: 'live',
-        targetName: 'Main Switch',
-        platform: 'Switch 2',
-        gameName: 'Mario Kart World',
-        sysDescription: 'Online Knockout Tour · 24 Players',
+  it('registers IPC handlers, drives real transitions across all 5 PreviewModes, updates Dock/RPC settings, and strips totalPlayTime and firstPlayedAt', async () => {
+    vi.useFakeTimers();
+    const t0 = 1_700_000_000_000;
+    vi.setSystemTime(t0);
+
+    let currentPresence: Record<string, unknown> = {
+      state: 'PLAYING',
+      updatedAt: 1700000000,
+      logoutAt: 0,
+      platform: 'Switch 2',
+      game: {
+        name: 'Mario Kart World',
         imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
-        startedAtEpochMs: 1_699_995_000_000,
-        graceRemainingSec: null,
-        syncedSecondsAgo: 12,
+        shopUri: 'https://ec.nintendo.com/title_detail/mkw',
+        sysDescription: 'Online Knockout Tour · 24 Players',
         totalPlayTime: 4800,
         firstPlayedAt: 1_600_000_000,
-      } as Record<string, unknown>,
+      },
+    };
+
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+        return new Response(
+          JSON.stringify({
+            status: 0,
+            result: {
+              friends: [
+                {
+                  nsaId: 'nsa-target',
+                  name: 'Alex Switch',
+                  imageUri: null,
+                  presence: currentPresence,
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
     });
 
-    const getState = fake.ipcHandlers.get(IPC_CHANNELS.GET_SHELL_STATE)!;
-    const updateSettings = fake.ipcHandlers.get(IPC_CHANNELS.UPDATE_SETTINGS)!;
-    const pollNow = fake.ipcHandlers.get(IPC_CHANNELS.POLL_NOW)!;
-    const setStubMode = fake.ipcHandlers.get(IPC_CHANNELS.SET_PREVIEW_STUB_MODE)!;
-    const openFull = fake.ipcHandlers.get(IPC_CHANNELS.OPEN_FULL_WINDOW)!;
-    const hidePopover = fake.ipcHandlers.get(IPC_CHANNELS.HIDE_POPOVER)!;
-    const quitApp = fake.ipcHandlers.get(IPC_CHANNELS.QUIT_APP)!;
+    const harness = createRuntimeTestHarness({
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+      fetchImpl: mockFetch,
+    });
+    createdTempDirs.push(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
 
-    const initial = (await getState({})) as AppShellState;
+    await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      fetch: mockFetch,
+      discordTransport: harness.discordTransport,
+    });
+
+    const initial = await harness.invoke<AppShellState>(IPC_CHANNELS.GET_SHELL_STATE);
     expect(initial.preview.mode).toBe('live');
     expect(initial.preview.gameName).toBe('Mario Kart World');
     expect(initial.preview.outgoingDiscordPayload).toEqual({
+      type: 0,
+      status_display_type: 2,
       details: 'Mario Kart World',
       state: 'Online Knockout Tour · 24 Players',
-      large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
-      large_text: 'Mario Kart World',
-      small_image: 'badge_switch_2',
-      small_text: 'Nintendo Switch 2',
-      timestamps: { start: 1_699_995_000 },
-      status_display_type: 'Details',
+      timestamps: { start: Math.floor(t0 / 1000) },
+      assets: {
+        large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+        large_text: 'Mario Kart World',
+        small_image: 'badge_switch_2',
+        small_text: 'Nintendo Switch 2',
+      },
     });
     expect(JSON.stringify(initial)).not.toContain('totalPlayTime');
     expect(JSON.stringify(initial)).not.toContain('firstPlayedAt');
 
-    const paused = (await updateSettings({}, { publishRpc: false, showInDock: true })) as AppShellState;
+    const paused = await harness.invoke<AppShellState>(IPC_CHANNELS.UPDATE_SETTINGS, {
+      publishRpc: false,
+      showInDock: true,
+    });
     expect(paused.preview.mode).toBe('paused');
     expect(paused.preview.outgoingDiscordPayload).toBeNull();
-    expect(fake.dockCalls).toEqual([false, true]);
+    expect(harness.dockCalls).toEqual([false, true]);
 
-    const fullEntry = fake.createdWindows.find((w) => w.options.kind === 'full')!;
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
     expect(fullEntry.win.sentMessages.at(-1)).toEqual({
       channel: IPC_CHANNELS.SHELL_STATE_CHANGED,
       payload: paused,
     });
 
-    const resumed = (await updateSettings({}, { publishRpc: true, showSysDescription: false, showConsoleBadge: false })) as AppShellState;
+    const resumed = await harness.invoke<AppShellState>(IPC_CHANNELS.UPDATE_SETTINGS, {
+      publishRpc: true,
+      showSysDescription: false,
+      showConsoleBadge: false,
+    });
     expect(resumed.preview.mode).toBe('live');
     expect(resumed.preview.outgoingDiscordPayload).toEqual({
+      type: 0,
+      status_display_type: 2,
       details: 'Mario Kart World',
-      large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
-      large_text: 'Mario Kart World',
-      timestamps: { start: 1_699_995_000 },
-      status_display_type: 'Details',
+      timestamps: { start: Math.floor(t0 / 1000) },
+      assets: {
+        large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+        large_text: 'Mario Kart World',
+      },
     });
 
-    const polled = (await pollNow({})) as AppShellState;
-    expect(polled.preview.syncedSecondsAgo).toBe(0);
+    // Discord disconnects unexpectedly -> discord_offline
+    harness.simulateUnexpectedDisconnect();
+    const offline = await harness.invoke<AppShellState>(IPC_CHANNELS.GET_SHELL_STATE);
+    expect(offline.preview.mode).toBe('discord_offline');
+    expect(offline.preview.outgoingDiscordPayload).toEqual({
+      queuedForDiscordReconnect: {
+        type: 0,
+        status_display_type: 2,
+        details: 'Mario Kart World',
+        timestamps: { start: Math.floor(t0 / 1000) },
+        assets: {
+          large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+          large_text: 'Mario Kart World',
+        },
+      },
+    });
 
-    for (const mode of ['grace', 'discord_offline', 'idle', 'paused', 'live'] satisfies PreviewMode[]) {
-      const next = (await setStubMode({}, mode)) as AppShellState;
-      expect(next.preview.mode).toBe(mode);
-      expect(JSON.stringify(next)).not.toContain('totalPlayTime');
-      expect(JSON.stringify(next)).not.toContain('firstPlayedAt');
-    }
+    // Discord reconnects -> live again, then Target Profile stops playing -> Grace Period -> expires to idle
+    harness.setDiscordOnline(true);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect((await harness.invoke<AppShellState>(IPC_CHANNELS.GET_SHELL_STATE)).preview.mode).toBe('live');
 
-    fake.createdTrays[0]!.triggerClick();
-    const popoverEntry = fake.createdWindows.find((w) => w.options.kind === 'popover')!;
+    currentPresence = { state: 'ONLINE', updatedAt: 1700000015, logoutAt: 0, platform: 'Switch 2', game: {} };
+    const graced = await harness.invoke<AppShellState>(IPC_CHANNELS.POLL_NOW);
+    expect(graced.preview.mode).toBe('grace');
+    expect(graced.preview.syncedSecondsAgo).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(180_000);
+    const idled = await harness.invoke<AppShellState>(IPC_CHANNELS.GET_SHELL_STATE);
+    expect(idled.preview.mode).toBe('idle');
+
+    harness.createdTrays[0]!.triggerClick();
+    const popoverEntry = harness.createdWindows.find((w) => w.options.kind === 'popover')!;
     expect(popoverEntry.win.isVisible()).toBe(true);
-    await hidePopover({});
+    await harness.invoke(IPC_CHANNELS.HIDE_POPOVER);
     expect(popoverEntry.win.isVisible()).toBe(false);
 
-    await openFull({});
+    await harness.invoke(IPC_CHANNELS.OPEN_FULL_WINDOW);
     expect(fullEntry.win.isVisible()).toBe(true);
 
-    await quitApp({});
-    expect(fake.getQuitCount()).toBe(1);
+    await harness.invoke(IPC_CHANNELS.QUIT_APP);
+    expect(harness.getQuitCount()).toBe(1);
   });
 });

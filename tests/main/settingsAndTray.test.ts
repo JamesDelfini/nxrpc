@@ -1,178 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
-import type { DiscordActivityInput, DiscordTransport } from '../../src/main/discordTransport';
-import type {
-  ElectronHost,
-  HostImage,
-  HostOAuthWindow,
-  HostTray,
-  HostWindow,
-  HostWindowOptions,
-  OAuthWindowOptions,
-  Rectangle,
-  TrayMenuItem,
-} from '../../src/main/electronHost';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import type { AppShellState } from '../../src/shared/types';
-
-function createRuntimeHarness(options: { dataDir?: string; fetchImpl?: typeof globalThis.fetch } = {}) {
-  const dataDir = options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-ticket06-'));
-  const dockCalls: boolean[] = [];
-  const loginItemCalls: boolean[] = [];
-  let quitCount = 0;
-  let connected = true;
-  const discordEvents: Array<{ type: 'set'; activity: DiscordActivityInput } | { type: 'clear' }> = [];
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
-  const poppedMenus: TrayMenuItem[][] = [];
-  let rightClickListener: (() => void) | null = null;
-  let fullWindowVisible = false;
-
-  const makeWindow = (winOpts: HostWindowOptions): HostWindow => {
-    let visible = winOpts.show;
-    let destroyed = false;
-    let bounds: Rectangle = { x: 0, y: 0, width: winOpts.width, height: winOpts.height };
-    const closeListeners: Array<(event: { preventDefault: () => void }) => void> = [];
-    return {
-      loadView: async () => {},
-      show: () => {
-        visible = true;
-        if (winOpts.kind === 'full') fullWindowVisible = true;
-      },
-      hide: () => {
-        visible = false;
-        if (winOpts.kind === 'full') fullWindowVisible = false;
-      },
-      focus: () => {},
-      close: () => {
-        let prevented = false;
-        for (const fn of closeListeners) fn({ preventDefault: () => (prevented = true) });
-        if (!prevented) {
-          destroyed = true;
-          visible = false;
-          if (winOpts.kind === 'full') fullWindowVisible = false;
-        }
-      },
-      destroy: () => {
-        destroyed = true;
-        visible = false;
-        if (winOpts.kind === 'full') fullWindowVisible = false;
-      },
-      isVisible: () => visible,
-      isDestroyed: () => destroyed,
-      setBounds: (next) => {
-        bounds = { ...bounds, ...next };
-      },
-      getBounds: () => bounds,
-      send: () => {},
-      onClose: (fn) => closeListeners.push(fn),
-      onClosed: () => {},
-      onBlur: () => {},
-    };
-  };
-
-  const host: ElectronHost = {
-    requestSingleInstanceLock: () => true,
-    onSecondInstance: () => {},
-    onBeforeQuit: () => {},
-    onWindowAllClosed: () => {},
-    quit: () => {
-      quitCount += 1;
-    },
-    setDockVisible: (visible) => {
-      dockCalls.push(visible);
-    },
-    setLaunchAtLogin: (enabled: boolean) => {
-      loginItemCalls.push(enabled);
-    },
-    createWindow: makeWindow,
-    createOAuthWindow: (_opts: OAuthWindowOptions): HostOAuthWindow => ({
-      loadURL: async () => {},
-      focus: () => {},
-      close: () => {},
-      destroy: () => {},
-      isDestroyed: () => false,
-      onWillRedirect: () => {},
-      onWillNavigate: () => {},
-      onClosed: () => {},
-    }),
-    createTemplateImage: (): HostImage => ({
-      setTemplateImage: () => {},
-      isTemplateImage: () => true,
-    }),
-    createTray: (): HostTray => ({
-      onClick: () => {},
-      onRightClick: (listener) => {
-        rightClickListener = listener;
-      },
-      getBounds: () => ({ x: 1000, y: 0, width: 24, height: 22 }),
-      popUpContextMenu: (items) => {
-        poppedMenus.push(items);
-      },
-      setToolTip: () => {},
-      destroy: () => {},
-    }),
-    getWorkAreaForPoint: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
-    handleIpc: (channel, handler) => {
-      ipcHandlers.set(channel, handler);
-    },
-    removeIpcHandler: (channel) => {
-      ipcHandlers.delete(channel);
-    },
-    getUserDataPath: () => dataDir,
-    openExternal: async () => {},
-    clearPartitionStorage: async () => {},
-    safeStorage: {
-      isAsyncEncryptionAvailable: async () => true,
-      encryptStringAsync: async (plainText) =>
-        Buffer.from(`enc-v1:${Buffer.from(plainText, 'utf8').toString('base64')}`, 'utf8'),
-      decryptStringAsync: async (encrypted) => ({
-        result: Buffer.from(encrypted.toString('utf8').slice('enc-v1:'.length), 'base64').toString('utf8'),
-        shouldReEncrypt: false,
-      }),
-    },
-    now: () => Date.now(),
-  };
-
-  const discordTransport: DiscordTransport = {
-    isConnected: () => connected,
-    connect: async () => {
-      connected = true;
-    },
-    disconnect: async () => {
-      connected = false;
-    },
-    setActivity: async (activity) => {
-      discordEvents.push({ type: 'set', activity });
-    },
-    clearActivity: async () => {
-      discordEvents.push({ type: 'clear' });
-    },
-    onDisconnected: () => () => {},
-  };
-
-  const invoke = async <T = AppShellState>(channel: string, ...args: unknown[]): Promise<T> => {
-    const handler = ipcHandlers.get(channel);
-    if (!handler) throw new Error(`Missing IPC handler: ${channel}`);
-    return (await handler({}, ...args)) as T;
-  };
-
-  return {
-    dataDir,
-    host,
-    discordTransport,
-    dockCalls,
-    loginItemCalls,
-    discordEvents,
-    poppedMenus,
-    getQuitCount: () => quitCount,
-    isFullWindowVisible: () => fullWindowVisible,
-    triggerTrayRightClick: () => rightClickListener?.(),
-    invoke,
-  };
-}
+import { createRuntimeTestHarness, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
 const tempDirs: string[] = [];
 const activeRuntimes: AppRuntime[] = [];
@@ -189,7 +19,11 @@ afterEach(() => {
 
 describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tray context menu', () => {
   it('persists Show in Dock and activity display settings and reconciles Dock visibility on startup', async () => {
-    const h1 = createRuntimeHarness();
+    const h1 = createRuntimeTestHarness({
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     tempDirs.push(h1.dataDir);
 
     const rt1 = (await createAppRuntime(h1.host, {
@@ -213,7 +47,12 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     rt1.quit();
 
     // Restart on same dataDir -> reconciles Show in Dock directly on boot without hiding first
-    const h2 = createRuntimeHarness({ dataDir: h1.dataDir });
+    const h2 = createRuntimeTestHarness({
+      dataDir: h1.dataDir,
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     const rt2 = (await createAppRuntime(h2.host, {
       preloadPath: '/app/preload.cjs',
       vaultDir: h1.dataDir,
@@ -229,7 +68,12 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     expect(h2.dockCalls).toEqual([true, false]);
     rt2.quit();
 
-    const h3 = createRuntimeHarness({ dataDir: h1.dataDir });
+    const h3 = createRuntimeTestHarness({
+      dataDir: h1.dataDir,
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     const rt3 = (await createAppRuntime(h3.host, {
       preloadPath: '/app/preload.cjs',
       vaultDir: h1.dataDir,
@@ -242,7 +86,11 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
   });
 
   it('persists Launch at Login and reconciles login item settings on startup and toggle', async () => {
-    const h1 = createRuntimeHarness();
+    const h1 = createRuntimeTestHarness({
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     tempDirs.push(h1.dataDir);
 
     const rt1 = (await createAppRuntime(h1.host, {
@@ -260,7 +108,12 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     rt1.quit();
 
     // Restart reconciles launchAtLogin: true directly on boot
-    const h2 = createRuntimeHarness({ dataDir: h1.dataDir });
+    const h2 = createRuntimeTestHarness({
+      dataDir: h1.dataDir,
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     const rt2 = (await createAppRuntime(h2.host, {
       preloadPath: '/app/preload.cjs',
       vaultDir: h1.dataDir,
@@ -275,7 +128,12 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     expect(h2.loginItemCalls).toEqual([true, false]);
     rt2.quit();
 
-    const h3 = createRuntimeHarness({ dataDir: h1.dataDir });
+    const h3 = createRuntimeTestHarness({
+      dataDir: h1.dataDir,
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     const rt3 = (await createAppRuntime(h3.host, {
       preloadPath: '/app/preload.cjs',
       vaultDir: h1.dataDir,
@@ -301,7 +159,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
               friends: [
                 {
                   nsaId: 'nsa-target',
-                  name: 'Main Switch',
+                  name: 'Alex Switch',
                   imageUri: null,
                   presence: {
                     state: 'PLAYING',
@@ -326,23 +184,14 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
       return new Response('{}', { status: 404 });
     });
 
-    const h = createRuntimeHarness({ fetchImpl: mockFetch });
+    const h = createRuntimeTestHarness({
+      fetchImpl: mockFetch,
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     tempDirs.push(h.dataDir);
-    const vaultPayload = {
-      sessionToken: 'sess-t6',
-      coralAccessToken: 'coral-t6',
-      coralTokenExpiresAtMs: Date.now() + 7_200_000,
-      activeFProvider: 'imink',
-      watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherT6' },
-      nsoVersion: '2.10.1',
-    };
-    const encoded = Buffer.from(JSON.stringify(vaultPayload), 'utf8').toString('base64');
-    fs.writeFileSync(path.join(h.dataDir, 'auth-session.vault'), `enc-v1:${encoded}`, 'utf8');
-    fs.writeFileSync(
-      path.join(h.dataDir, 'settings.json'),
-      JSON.stringify({ fProviderCustomUrl: null, targetNsaId: 'nsa-target' }, null, 2),
-      'utf8',
-    );
+    seedAuthenticatedVault(h.dataDir, { targetNsaId: 'nsa-target' });
 
     const rt = (await createAppRuntime(h.host, {
       preloadPath: '/app/preload.cjs',
@@ -355,10 +204,13 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     expect(rt.getState().preview.mode).toBe('live');
     expect(rt.getState().preview.gameName).toBe('Mario Kart World');
 
+    const tray = h.createdTrays[0]!;
+    const fullWindow = h.createdWindows.find((w) => w.options.kind === 'full')!.win;
+
     // Right-click while live -> shows Pause RPC
-    h.triggerTrayRightClick();
-    expect(h.poppedMenus).toHaveLength(1);
-    const menu1 = h.poppedMenus[0]!;
+    tray.triggerRightClick();
+    expect(tray.poppedMenus).toHaveLength(1);
+    const menu1 = tray.poppedMenus[0]!;
     expect(menu1.map((item) => ('label' in item ? item.label : '---'))).toEqual([
       'Open Full Window',
       'Pause RPC',
@@ -376,9 +228,9 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     expect(h.discordEvents.at(-1)).toEqual({ type: 'clear' });
 
     // Right-click while paused -> label switches dynamically to Resume RPC
-    h.triggerTrayRightClick();
-    expect(h.poppedMenus).toHaveLength(2);
-    const menu2 = h.poppedMenus[1]!;
+    tray.triggerRightClick();
+    expect(tray.poppedMenus).toHaveLength(2);
+    const menu2 = tray.poppedMenus[1]!;
     expect(menu2.map((item) => ('label' in item ? item.label : '---'))).toEqual([
       'Open Full Window',
       'Resume RPC',
@@ -414,7 +266,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     // Click Open Full Window and Quit from tray menu
     const openItem = menu2[0]!;
     if ('click' in openItem) openItem.click();
-    expect(h.isFullWindowVisible()).toBe(true);
+    expect(fullWindow.isVisible()).toBe(true);
 
     const quitItem = menu2[4]!;
     if ('click' in quitItem) quitItem.click();
@@ -422,7 +274,11 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
   });
 
   it('persists all 5 Full Window Settings together without clobbering across restart', async () => {
-    const h1 = createRuntimeHarness();
+    const h1 = createRuntimeTestHarness({
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     tempDirs.push(h1.dataDir);
 
     const rt1 = (await createAppRuntime(h1.host, {
@@ -437,7 +293,12 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     await h1.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, '555666777888999000');
     rt1.quit();
 
-    const h2 = createRuntimeHarness({ dataDir: h1.dataDir });
+    const h2 = createRuntimeTestHarness({
+      dataDir: h1.dataDir,
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
     const rt2 = (await createAppRuntime(h2.host, {
       preloadPath: '/app/preload.cjs',
       vaultDir: h1.dataDir,

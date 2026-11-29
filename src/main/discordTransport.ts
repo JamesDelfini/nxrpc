@@ -26,7 +26,7 @@ export interface DiscordRpcTransportOptions {
   transport?: ClientOptions['transport'];
 }
 
-function toSetActivityPayload(activity: DiscordActivityInput): SetActivity {
+export function toSetActivityPayload(activity: DiscordActivityInput): SetActivity {
   const payload: SetActivity = {
     type: ActivityType.Playing,
     statusDisplayType: StatusDisplayType.Details,
@@ -47,6 +47,38 @@ function toSetActivityPayload(activity: DiscordActivityInput): SetActivity {
     payload.startTimestamp = activity.startTimestampSec;
   }
   return payload;
+}
+
+/** Formats a DiscordActivityInput into the exact sanitized Discord SET_ACTIVITY `activity` IPC JSON. */
+export function toDiscordIpcActivityJson(activity: DiscordActivityInput): Record<string, unknown> {
+  const mapped = toSetActivityPayload(activity);
+  const assets: Record<string, string> = {};
+  if (mapped.largeImageKey) {
+    assets.large_image = mapped.largeImageKey;
+  }
+  if (mapped.largeImageText) {
+    assets.large_text = mapped.largeImageText;
+  }
+  if (mapped.smallImageKey) {
+    assets.small_image = mapped.smallImageKey;
+  }
+  if (mapped.smallImageText) {
+    assets.small_text = mapped.smallImageText;
+  }
+
+  const json: Record<string, unknown> = {
+    type: mapped.type,
+    status_display_type: mapped.statusDisplayType,
+    details: mapped.details,
+  };
+  if (mapped.state) {
+    json.state = mapped.state;
+  }
+  if (mapped.startTimestamp !== undefined) {
+    json.timestamps = { start: mapped.startTimestamp };
+  }
+  json.assets = assets;
+  return json;
 }
 
 /** Creates a live Discord local IPC transport backed by `@xhayper/discord-rpc`. */
