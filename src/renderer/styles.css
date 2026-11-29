@@ -664,3 +664,134 @@ body,
   cursor: pointer;
 }
 
+.vB-target-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11.5px;
+}
+
+.vB-target-identity {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.vB-target-name {
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vB-target-status {
+  color: var(--text-2);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.friend-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #232631;
+}
+
+.friend-avatar-sm {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+
+.friend-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: #334168;
+}
+
+.fw-picker-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fw-empty-friends {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.fw-empty-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  margin-bottom: 8px;
+}
+
+.fw-friend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fw-friend-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fw-friend-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.fw-friend-item.selected {
+  border-color: var(--accent);
+  background: rgba(59, 109, 246, 0.14);
+}
+
+.fw-friend-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.fw-friend-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fw-friend-status {
+  font-size: 11.5px;
+  color: var(--text-2);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

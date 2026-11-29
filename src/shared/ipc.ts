@@ -11,6 +11,8 @@ export const IPC_CHANNELS = {
   RETRY_AUTH_SESSION: 'nxrpc:retry-auth-session',
   SIGN_OUT: 'nxrpc:sign-out',
   SET_F_PROVIDER_URL: 'nxrpc:set-f-provider-url',
+  REFRESH_FRIEND_LIST: 'nxrpc:refresh-friend-list',
+  SELECT_TARGET_PROFILE: 'nxrpc:select-target-profile',
   OPEN_FULL_WINDOW: 'nxrpc:open-full-window',
   HIDE_POPOVER: 'nxrpc:hide-popover',
   QUIT_APP: 'nxrpc:quit-app',
@@ -28,6 +30,8 @@ export interface NxrpcApi {
   retryAuthSession: () => Promise<AppShellState>;
   signOut: () => Promise<AppShellState>;
   setFProviderUrl: (url: string | null) => Promise<AppShellState>;
+  refreshFriendList: () => Promise<AppShellState>;
+  selectTargetProfile: (nsaId: string | null) => Promise<AppShellState>;
   openFullWindow: () => Promise<void>;
   hidePopover: () => Promise<void>;
   quit: () => Promise<void>;

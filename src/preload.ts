@@ -20,6 +20,10 @@ const nxrpcApi: NxrpcApi = {
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.SIGN_OUT) as Promise<AppShellState>,
   setFProviderUrl: (url: string | null) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_F_PROVIDER_URL, url) as Promise<AppShellState>,
+  refreshFriendList: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.REFRESH_FRIEND_LIST) as Promise<AppShellState>,
+  selectTargetProfile: (nsaId: string | null) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SELECT_TARGET_PROFILE, nsaId) as Promise<AppShellState>,
   openFullWindow: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_FULL_WINDOW) as Promise<void>,
   hidePopover: () => ipcRenderer.invoke(IPC_CHANNELS.HIDE_POPOVER) as Promise<void>,
   quit: () => ipcRenderer.invoke(IPC_CHANNELS.QUIT_APP) as Promise<void>,

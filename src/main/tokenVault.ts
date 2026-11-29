@@ -11,6 +11,7 @@ export interface PersistedAuthSession {
   coralTokenExpiresAtMs: number | null;
   activeFProvider: FProviderKind | null;
   watcherAccount: WatcherAccountSummary | null;
+  nsoVersion?: string | null;
 }
 
 export type VaultLoadResult =
@@ -58,6 +59,10 @@ function parsePersistedSession(jsonText: string): PersistedAuthSession | null {
                   ? parsed.watcherAccount.displayName
                   : null,
             }
+          : null,
+      nsoVersion:
+        typeof parsed.nsoVersion === 'string' && parsed.nsoVersion.length > 0
+          ? parsed.nsoVersion
           : null,
     };
   } catch {

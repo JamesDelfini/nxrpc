@@ -84,6 +84,10 @@ export function App({ view }: AppProps) {
       onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(setShellState)}
       onSignOut={() => void window.nxrpc.signOut().then(setShellState)}
       onSetFProviderUrl={(url) => void window.nxrpc.setFProviderUrl(url).then(setShellState)}
+      onRefreshFriends={() => void window.nxrpc.refreshFriendList().then(setShellState)}
+      onSelectTargetProfile={(nsaId) =>
+        void window.nxrpc.selectTargetProfile(nsaId).then(setShellState)
+      }
     />
   );
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ActivityToggleSettings, AppShellState, PreviewMode } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
 import { FProviderSettingsForm } from './components/FProviderSettingsForm';
+import { FriendPickerPanel } from './components/FriendPickerPanel';
 import { ActivityToggleList } from './components/ToggleSwitch';
 import { WatcherOnboardingPanel } from './components/WatcherOnboardingPanel';
 import { getPreviewPresentation } from './utils/format';
@@ -26,6 +27,8 @@ interface FullWindowViewProps {
   onRetryAuthSession: () => void;
   onSignOut: () => void;
   onSetFProviderUrl: (url: string | null) => void;
+  onRefreshFriends: () => void;
+  onSelectTargetProfile: (nsaId: string) => void;
 }
 
 export function FullWindowView({
@@ -40,11 +43,20 @@ export function FullWindowView({
   onRetryAuthSession,
   onSignOut,
   onSetFProviderUrl,
+  onRefreshFriends,
+  onSelectTargetProfile,
 }: FullWindowViewProps) {
   const [payloadOpen, setPayloadOpen] = useState(false);
-  const { preview, settings, auth, fProviderCustomUrl } = shellState;
+  const { preview, settings, auth, target, friends, fProviderCustomUrl } = shellState;
   const presentation = getPreviewPresentation(preview);
   const isAuthenticated = auth.status === 'authenticated';
+  const activeTargetLabel = target.profile
+    ? `${target.profile.name} · ${presentation.statusLabel} · Synced ${preview.syncedSecondsAgo}s ago`
+    : target.notFoundOnFriendList
+      ? `Target Profile not found · Synced ${preview.syncedSecondsAgo}s ago`
+      : preview.gameName
+        ? `${preview.targetName} · ${presentation.statusLabel} · Synced ${preview.syncedSecondsAgo}s ago`
+        : `Select a Target Profile · Synced ${preview.syncedSecondsAgo}s ago`;
 
   return (
     <div className="fw-shell">
@@ -54,9 +66,7 @@ export function FullWindowView({
           <div>
             <div className="fw-title">nxrpc</div>
             <div className="fw-subtitle">
-              {isAuthenticated
-                ? `${preview.targetName} · ${presentation.statusLabel} · Synced ${preview.syncedSecondsAgo}s ago`
-                : 'Watcher Account Setup'}
+              {isAuthenticated ? activeTargetLabel : 'Watcher Account Setup'}
             </div>
           </div>
         </div>
@@ -117,6 +127,15 @@ export function FullWindowView({
           </section>
         )}
 
+        {isAuthenticated ? (
+          <FriendPickerPanel
+            friends={friends}
+            target={target}
+            onRefreshFriends={onRefreshFriends}
+            onSelectTargetProfile={onSelectTargetProfile}
+          />
+        ) : null}
+
         <section className="fw-panel">
           <div className="fw-panel-head">
             <h2>Activity &amp; System Settings</h2>
@@ -140,7 +159,7 @@ export function FullWindowView({
         {isAuthenticated ? (
           <section className="fw-panel">
             <div className="fw-panel-head">
-              <h2>Watcher Account &amp; Target Profile</h2>
+              <h2>Watcher Account</h2>
               <span className="state-badge live">Connected</span>
             </div>
             <div className="fw-account-row">
@@ -159,9 +178,6 @@ export function FullWindowView({
                 Sign Out
               </button>
             </div>
-            <p className="fw-placeholder-note">
-              Target Profile Friend Picker, live NSO polling, and Discord IPC publishing connect in the next vertical slices.
-            </p>
           </section>
         ) : null}
       </main>

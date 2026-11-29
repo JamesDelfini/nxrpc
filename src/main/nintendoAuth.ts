@@ -9,7 +9,7 @@ export const OAUTH_PARTITION = 'persist:nintendo-auth' as const;
 const IMINK_F_URL = 'https://api.imink.app/f';
 const IMINK_CONFIG_URL = 'https://api.imink.app/config';
 const NXAPI_FALLBACK_F_URL = 'https://nxapi-znca-api.fancy.org.uk/api/znca/f';
-const DEFAULT_NSO_VERSION = '2.10.1';
+export const DEFAULT_NSO_VERSION = '2.10.1';
 const USER_AGENT_APP = 'nxrpc/0.1.0';
 
 export interface PendingPkceFlow {
@@ -425,5 +425,6 @@ export async function authenticateCoralSession(
     coralTokenExpiresAtMs: nowMs + expiresInSec * 1000,
     activeFProvider: fResult.provider,
     watcherAccount,
+    nsoVersion,
   };
 }
