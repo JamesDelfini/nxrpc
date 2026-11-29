@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ActivityToggleSettings, PresencePreviewState } from '../../shared/types';
 import { formatDuration, getPreviewPresentation } from '../utils/format';
 
@@ -51,7 +51,10 @@ function FallbackArtwork({ gameName }: { gameName: string | null }) {
 
 export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivityCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const presentation = getPreviewPresentation(preview);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [preview.imageUri]);
+  const presentation = getPreviewPresentation(preview, nowMs);
   const hasGame = Boolean(preview.gameName);
   const elapsedSec =
     hasGame && preview.startedAtEpochMs != null

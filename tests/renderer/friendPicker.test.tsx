@@ -47,6 +47,15 @@ function makeFriendPickerShellState(overrides: Partial<AppShellState> = {}): App
       lastFetchedAtMs: 1_700_000_000_000,
       errorMessage: null,
     },
+    polling: {
+      status: 'idle',
+      intervalSec: null,
+      consecutiveFailures: 0,
+      nextPollAtMs: null,
+      backoffUntilMs: null,
+      errorMessage: null,
+    },
+    gracePeriodSec: 180,
     fProviderCustomUrl: null,
     popoverVisible: false,
     fullWindowVisible: true,
@@ -83,6 +92,7 @@ function installFriendPickerBridge(
     retryAuthSession: vi.fn(async () => state),
     signOut: vi.fn(async () => state),
     setFProviderUrl: vi.fn(async () => state),
+    setGracePeriodSec: vi.fn(async () => state),
     refreshFriendList: vi.fn(async () => {
       if (handlers.onRefresh) {
         publish(handlers.onRefresh(state));

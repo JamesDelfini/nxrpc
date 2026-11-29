@@ -51,6 +51,15 @@ function makeAuthShellState(
       lastFetchedAtMs: null,
       errorMessage: null,
     },
+    polling: {
+      status: 'idle',
+      intervalSec: null,
+      consecutiveFailures: 0,
+      nextPollAtMs: null,
+      backoffUntilMs: null,
+      errorMessage: null,
+    },
+    gracePeriodSec: 180,
     fProviderCustomUrl: null,
     popoverVisible: false,
     fullWindowVisible: true,
@@ -130,6 +139,7 @@ function installOnboardingBridge(initialState: AppShellState) {
       });
       return state;
     }),
+    setGracePeriodSec: vi.fn(async () => state),
     refreshFriendList: vi.fn(async () => state),
     selectTargetProfile: vi.fn(async () => state),
     openFullWindow: vi.fn(async () => {}),

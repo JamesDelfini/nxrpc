@@ -15,7 +15,9 @@ export interface SanitizedBasePresence {
   imageUri: string | null;
   startedAtEpochMs: number | null;
   graceRemainingSec: number | null;
+  graceExpiresAtEpochMs?: number | null;
   syncedSecondsAgo: number;
+  syncedAtEpochMs?: number | null;
 }
 
 const VALID_MODES = new Set<PreviewMode>(['live', 'grace', 'discord_offline', 'paused', 'idle']);
@@ -170,7 +172,9 @@ export function toPresencePreviewState(
     imageUri: isIdle ? null : base.imageUri,
     startedAtEpochMs: isIdle ? null : base.startedAtEpochMs,
     graceRemainingSec: mode === 'grace' ? (base.graceRemainingSec ?? 138) : null,
+    graceExpiresAtEpochMs: mode === 'grace' ? (base.graceExpiresAtEpochMs ?? null) : null,
     syncedSecondsAgo: base.syncedSecondsAgo,
+    syncedAtEpochMs: base.syncedAtEpochMs ?? null,
     outgoingDiscordPayload: buildOutgoingDiscordPayload(mode, base, settings),
   };
 }

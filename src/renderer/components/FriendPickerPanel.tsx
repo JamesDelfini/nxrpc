@@ -5,6 +5,7 @@ import { FriendAvatar } from './FriendAvatar';
 interface FriendPickerPanelProps {
   friends: FriendPickerState;
   target: TargetProfileState;
+  hideErrorBanner?: boolean;
   onRefreshFriends: () => void;
   onSelectTargetProfile: (nsaId: string) => void;
 }
@@ -13,6 +14,7 @@ interface FriendPickerPanelProps {
 export function FriendPickerPanel({
   friends,
   target,
+  hideErrorBanner = false,
   onRefreshFriends,
   onSelectTargetProfile,
 }: FriendPickerPanelProps) {
@@ -47,7 +49,7 @@ export function FriendPickerPanel({
         </div>
       ) : null}
 
-      {friends.errorMessage ? (
+      {!hideErrorBanner && friends.errorMessage ? (
         <div className="fw-alert error" role="alert">
           {friends.errorMessage}
         </div>

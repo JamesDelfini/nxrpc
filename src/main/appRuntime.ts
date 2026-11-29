@@ -1,18 +1,11 @@
 import { IPC_CHANNELS } from '../shared/ipc';
-import type {
-  ActivityToggleSettings,
-  AppShellState,
-  FriendPickerState,
-  PreviewMode,
-  TargetProfileState,
-} from '../shared/types';
+import type { ActivityToggleSettings, AppShellState, PreviewMode } from '../shared/types';
 import { createAuthController } from './authController';
 import { createNoopDiscordTransport, type DiscordTransport } from './discordTransport';
 import type { ElectronHost, Rectangle } from './electronHost';
-import { CoralFriendListError, fetchSanitizedFriendList, toPresenceSnapshot } from './nintendoFriends';
-import { evaluateTargetPresence, type ActivePlaySession } from './playSession';
+import { createIdleTargetBase, PlaySessionStore } from './playSession';
+import { createPollingController, type PollingController } from './pollingController';
 import {
-  buildDiscordActivityInput,
   createDefaultBasePresence,
   sanitizeRawPresence,
   toPresencePreviewState,
@@ -35,24 +28,13 @@ function computePopoverBounds(trayBounds: Rectangle, workArea: Rectangle): Recta
   return { x, y, width: POPOVER_WIDTH, height: POPOVER_HEIGHT };
 }
 
-function toIdleBasePresence(base: SanitizedBasePresence): SanitizedBasePresence {
-  return {
-    ...base,
-    baseMode: 'idle',
-    gameName: null,
-    sysDescription: null,
-    imageUri: null,
-    startedAtEpochMs: null,
-    graceRemainingSec: null,
-  };
-}
-
 export interface AppRuntimeOptions {
   preloadPath: string;
   initialPresence?: Record<string, unknown>;
   vaultDir?: string;
   fetch?: typeof globalThis.fetch;
   discordTransport?: DiscordTransport;
+  random?: () => number;
 }
 
 export interface AppRuntime {
@@ -77,7 +59,6 @@ export async function createAppRuntime(
     ? sanitizeRawPresence(options.initialPresence, nowMs)
     : { base: createDefaultBasePresence(nowMs), initialPaused: false };
 
-  let activeBase: SanitizedBasePresence = parsed.base;
   const lastNonIdleTemplate: SanitizedBasePresence =
     parsed.base.gameName !== null ? { ...parsed.base } : createDefaultBasePresence(nowMs);
 
@@ -139,151 +120,13 @@ export async function createAppRuntime(
   const dataDir = options.vaultDir ?? host.getUserDataPath();
   const fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const discordTransport = options.discordTransport ?? createNoopDiscordTransport();
+  const randomFn = options.random ?? (() => Math.random());
   const settingsStore = new SettingsStore(dataDir);
+  const playSessionStore = new PlaySessionStore(dataDir);
 
-  let friendsState: FriendPickerState = {
-    status: 'idle',
-    items: [],
-    lastFetchedAtMs: null,
-    errorMessage: null,
-  };
-  let targetState: TargetProfileState = {
-    selectedNsaId: null,
-    profile: null,
-    snapshot: null,
-    notFoundOnFriendList: false,
-  };
-  let activePlaySession: ActivePlaySession | null = null;
-  let hasPublishedActivity = false;
+  let pollingController!: PollingController;
 
-  let authController!: ReturnType<typeof createAuthController>;
-
-  const clearDiscordPresence = async (): Promise<void> => {
-    hasPublishedActivity = false;
-    if (discordTransport.isConnected()) {
-      await discordTransport.clearActivity().catch(() => {});
-    }
-  };
-
-  const syncDiscordActivity = async (): Promise<void> => {
-    if (!discordTransport.isConnected()) {
-      return;
-    }
-    const activity = buildDiscordActivityInput(activeBase, settings);
-    if (activity) {
-      await discordTransport.setActivity?.(activity).catch(() => {});
-      hasPublishedActivity = true;
-    } else if (hasPublishedActivity) {
-      await clearDiscordPresence();
-    }
-  };
-
-  const resolveTargetFromFriends = async (): Promise<void> => {
-    const selectedNsaId = targetState.selectedNsaId;
-    if (!selectedNsaId) {
-      return;
-    }
-
-    const matched = friendsState.items.find((friend) => friend.nsaId === selectedNsaId) ?? null;
-    if (matched) {
-      const now = host.now();
-      const evaluated = evaluateTargetPresence(
-        matched,
-        activePlaySession,
-        now,
-        discordTransport.isConnected(),
-      );
-      activePlaySession = evaluated.session;
-      activeBase = evaluated.base;
-      targetState = {
-        selectedNsaId,
-        profile: matched,
-        snapshot: toPresenceSnapshot(matched, now),
-        notFoundOnFriendList: false,
-      };
-      await syncDiscordActivity();
-      return;
-    }
-
-    if (friendsState.status === 'loaded') {
-      activePlaySession = null;
-      activeBase = toIdleBasePresence({ ...activeBase, targetName: 'Target Profile' });
-      targetState = {
-        selectedNsaId,
-        profile: null,
-        snapshot: null,
-        notFoundOnFriendList: true,
-      };
-      await clearDiscordPresence();
-    }
-  };
-
-  const fetchFriendsWithAutoRefresh = async () => {
-    let credential = authController.getCoralCredential();
-    if (!credential) {
-      return null;
-    }
-    if (credential.coralTokenExpiresAtMs != null && host.now() >= credential.coralTokenExpiresAtMs) {
-      const ok = await authController.refreshCoralSession();
-      if (!ok) return null;
-      credential = authController.getCoralCredential();
-      if (!credential) return null;
-    }
-
-    try {
-      return await fetchSanitizedFriendList(
-        fetchFn,
-        credential.coralAccessToken,
-        credential.nsoVersion,
-      );
-    } catch (error) {
-      if (error instanceof CoralFriendListError && error.kind === 'coral_token_expired') {
-        const ok = await authController.refreshCoralSession();
-        if (!ok) return null;
-        const freshCredential = authController.getCoralCredential();
-        if (!freshCredential) return null;
-        return await fetchSanitizedFriendList(
-          fetchFn,
-          freshCredential.coralAccessToken,
-          freshCredential.nsoVersion,
-        );
-      }
-      throw error;
-    }
-  };
-
-  const refreshFriendList = async (broadcast = true): Promise<void> => {
-    if (!authController.getCoralCredential()) {
-      return;
-    }
-
-    friendsState = { ...friendsState, status: 'loading', errorMessage: null };
-    try {
-      const items = await fetchFriendsWithAutoRefresh();
-      if (items !== null) {
-        friendsState = {
-          status: 'loaded',
-          items,
-          lastFetchedAtMs: host.now(),
-          errorMessage: null,
-        };
-        await resolveTargetFromFriends();
-      }
-    } catch (error) {
-      friendsState = {
-        ...friendsState,
-        status: 'error',
-        errorMessage: error instanceof CoralFriendListError || error instanceof Error
-          ? error.message
-          : 'Failed to load friend list.',
-      };
-    }
-    if (broadcast) {
-      broadcastState();
-    }
-  };
-
-  authController = createAuthController({
+  const authController = createAuthController({
     host,
     vault: new TokenVault(dataDir, host.safeStorage),
     settingsStore,
@@ -293,39 +136,43 @@ export async function createAppRuntime(
       broadcastState();
     },
     onAuthenticated: async () => {
-      await refreshFriendList(false);
+      await pollingController.onAuthenticated();
     },
     onSignedOut: () => {
-      activePlaySession = null;
-      hasPublishedActivity = false;
-      activeBase = toIdleBasePresence(activeBase);
-      friendsState = { status: 'idle', items: [], lastFetchedAtMs: null, errorMessage: null };
-      targetState = {
-        selectedNsaId: null,
-        profile: null,
-        snapshot: null,
-        notFoundOnFriendList: false,
-      };
+      pollingController.onSignedOut();
     },
   });
+
+  pollingController = createPollingController({
+    host,
+    authController,
+    settingsStore,
+    playSessionStore,
+    discordTransport,
+    fetchFn,
+    randomFn,
+    initialBase: parsed.base,
+    getSettings: () => settings,
+    onStateChanged: () => {
+      broadcastState();
+    },
+  });
+
   await authController.init();
   const persistedConfig = await settingsStore.load();
-  targetState = {
-    ...targetState,
-    selectedNsaId: persistedConfig.targetNsaId,
-  };
-  if (authController.getSnapshot().auth.status === 'authenticated') {
-    await refreshFriendList(false);
-  }
+  await pollingController.init(persistedConfig);
 
   getState = (): AppShellState => {
     const authSnapshot = authController.getSnapshot();
+    const pollingSnapshot = pollingController.getSnapshot();
     return {
-      preview: toPresencePreviewState(activeBase, settings),
+      preview: toPresencePreviewState(pollingSnapshot.previewBase, settings),
       settings: { ...settings },
       auth: authSnapshot.auth,
-      target: { ...targetState },
-      friends: { ...friendsState, items: [...friendsState.items] },
+      target: pollingSnapshot.target,
+      friends: pollingSnapshot.friends,
+      polling: pollingSnapshot.polling,
+      gracePeriodSec: pollingSnapshot.gracePeriodSec,
       fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
@@ -391,85 +238,40 @@ export async function createAppRuntime(
     if (settings.showInDock !== prevShowInDock) {
       host.setDockVisible(settings.showInDock);
     }
-    if (targetState.selectedNsaId) {
-      await syncDiscordActivity();
+    if (pollingController.getSnapshot().target.selectedNsaId) {
+      await pollingController.syncDiscordActivity();
     }
-    return broadcastState();
-  };
-
-  const pollNow = async (): Promise<AppShellState> => {
-    if (authController.getSnapshot().auth.status === 'authenticated') {
-      await refreshFriendList(true);
-      return getState();
-    }
-    activeBase = {
-      ...activeBase,
-      syncedSecondsAgo: 0,
-    };
-    return broadcastState();
-  };
-
-  const selectTargetProfile = async (rawNsaId: string | null): Promise<AppShellState> => {
-    const nextNsaId = typeof rawNsaId === 'string' && rawNsaId.trim().length > 0 ? rawNsaId.trim() : null;
-    if (nextNsaId === targetState.selectedNsaId) {
-      return getState();
-    }
-
-    const previousSelectedNsaId = targetState.selectedNsaId;
-    activePlaySession = null;
-    activeBase = toIdleBasePresence({ ...activeBase, targetName: 'Target Profile' });
-    if (previousSelectedNsaId !== null || hasPublishedActivity) {
-      await clearDiscordPresence();
-    }
-
-    await settingsStore.update({ targetNsaId: nextNsaId });
-
-    if (nextNsaId === null) {
-      targetState = {
-        selectedNsaId: null,
-        profile: null,
-        snapshot: null,
-        notFoundOnFriendList: false,
-      };
-      return broadcastState();
-    }
-
-    targetState = {
-      selectedNsaId: nextNsaId,
-      profile: null,
-      snapshot: null,
-      notFoundOnFriendList: false,
-    };
-    await resolveTargetFromFriends();
     return broadcastState();
   };
 
   const setPreviewStubMode = (mode: PreviewMode): AppShellState => {
+    const currentBase = pollingController.getActiveBase();
     if (mode === 'paused') {
       settings = { ...settings, publishRpc: false };
-      if (!activeBase.gameName) {
-        activeBase = { ...lastNonIdleTemplate, baseMode: 'live', graceRemainingSec: null };
+      if (!currentBase.gameName) {
+        pollingController.setStubBase({ ...lastNonIdleTemplate, baseMode: 'live', graceRemainingSec: null });
       }
       return broadcastState();
     }
 
     settings = { ...settings, publishRpc: true };
     if (mode === 'idle') {
-      activeBase = toIdleBasePresence(activeBase);
+      pollingController.setStubBase(createIdleTargetBase(currentBase.targetName, currentBase.platform));
       return broadcastState();
     }
 
-    const source = activeBase.gameName ? activeBase : lastNonIdleTemplate;
-    activeBase = {
+    const source = currentBase.gameName ? currentBase : lastNonIdleTemplate;
+    pollingController.setStubBase({
       ...source,
       baseMode: mode,
       graceRemainingSec: mode === 'grace' ? (source.graceRemainingSec ?? 138) : null,
-    };
+    });
     return broadcastState();
   };
 
   const quit = () => {
     isQuitting = true;
+    pollingController.dispose();
     for (const channel of Object.values(IPC_CHANNELS)) {
       if (channel !== IPC_CHANNELS.SHELL_STATE_CHANGED) {
         host.removeIpcHandler(channel);
@@ -486,7 +288,10 @@ export async function createAppRuntime(
   host.handleIpc(IPC_CHANNELS.UPDATE_SETTINGS, (_event, patch) =>
     updateSettings((patch ?? {}) as Partial<ActivityToggleSettings>),
   );
-  host.handleIpc(IPC_CHANNELS.POLL_NOW, () => pollNow());
+  host.handleIpc(IPC_CHANNELS.POLL_NOW, async () => {
+    await pollingController.pollNow();
+    return getState();
+  });
   host.handleIpc(IPC_CHANNELS.SET_PREVIEW_STUB_MODE, (_event, mode) =>
     setPreviewStubMode(mode as PreviewMode),
   );
@@ -514,13 +319,18 @@ export async function createAppRuntime(
     await authController.setFProviderUrl(typeof url === 'string' || url === null ? url : null);
     return getState();
   });
-  host.handleIpc(IPC_CHANNELS.REFRESH_FRIEND_LIST, async () => {
-    await refreshFriendList(true);
+  host.handleIpc(IPC_CHANNELS.SET_GRACE_PERIOD, async (_event, seconds) => {
+    await pollingController.setGracePeriodSec(typeof seconds === 'number' ? seconds : Number(seconds));
     return getState();
   });
-  host.handleIpc(IPC_CHANNELS.SELECT_TARGET_PROFILE, async (_event, nsaId) =>
-    selectTargetProfile(typeof nsaId === 'string' ? nsaId : null),
-  );
+  host.handleIpc(IPC_CHANNELS.REFRESH_FRIEND_LIST, async () => {
+    await pollingController.refreshFriends();
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SELECT_TARGET_PROFILE, async (_event, nsaId) => {
+    await pollingController.selectTargetProfile(typeof nsaId === 'string' ? nsaId : null);
+    return getState();
+  });
   host.handleIpc(IPC_CHANNELS.OPEN_FULL_WINDOW, () => {
     openFullWindow();
   });
@@ -542,6 +352,7 @@ export async function createAppRuntime(
 
   host.onBeforeQuit(() => {
     isQuitting = true;
+    pollingController.dispose();
   });
 
   host.onWindowAllClosed(() => {

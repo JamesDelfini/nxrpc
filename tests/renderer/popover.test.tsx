@@ -109,6 +109,15 @@ function makeShellState(
       lastFetchedAtMs: null,
       errorMessage: null,
     },
+    polling: {
+      status: 'idle',
+      intervalSec: null,
+      consecutiveFailures: 0,
+      nextPollAtMs: null,
+      backoffUntilMs: null,
+      errorMessage: null,
+    },
+    gracePeriodSec: 180,
     fProviderCustomUrl: null,
     popoverVisible: true,
     fullWindowVisible: false,
@@ -148,6 +157,7 @@ function installStubBridge(initialState: AppShellState) {
     retryAuthSession: vi.fn(async () => state),
     signOut: vi.fn(async () => state),
     setFProviderUrl: vi.fn(async () => state),
+    setGracePeriodSec: vi.fn(async () => state),
     refreshFriendList: vi.fn(async () => state),
     selectTargetProfile: vi.fn(async () => state),
     openFullWindow: vi.fn(async () => {}),
@@ -255,5 +265,70 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     });
     expect(screen.getByText('The Legend of Zelda: Tears of the Kingdom')).toBeInTheDocument();
     expect(screen.getByText('Discord Offline')).toBeInTheDocument();
+  });
+
+  it('ticks Grace Period countdown and elapsed timer every second, and surfaces backoff and Target Profile not found banners', async () => {
+    vi.useFakeTimers();
+    const baseNow = 1_700_000_000_000;
+    vi.setSystemTime(baseNow);
+
+    const { api, pushState } = installStubBridge(
+      makeShellState('grace', {
+        preview: {
+          startedAtEpochMs: baseNow - 125_000, // 02:05
+          graceRemainingSec: 180,
+          graceExpiresAtEpochMs: baseNow + 180_000, // 03:00
+          syncedSecondsAgo: 0,
+          syncedAtEpochMs: baseNow,
+        },
+      }),
+    );
+
+    const { container } = render(<App view="popover" />);
+    await act(async () => {});
+
+    expect(screen.getByText('02:05 elapsed')).toBeInTheDocument();
+    expect(screen.getByText('Grace · 03:00')).toBeInTheDocument();
+    expect(screen.getByText(/Synced 0s ago/)).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByText('02:06 elapsed')).toBeInTheDocument();
+    expect(screen.getByText('Grace · 02:59')).toBeInTheDocument();
+    expect(screen.getByText(/Synced 1s ago/)).toBeInTheDocument();
+
+    await act(async () => {
+      pushState({
+        ...makeShellState('live'),
+        polling: {
+          status: 'backoff',
+          intervalSec: 60,
+          consecutiveFailures: 1,
+          nextPollAtMs: baseNow + 60_000,
+          backoffUntilMs: baseNow + 60_000,
+          errorMessage: 'Rate limited by Nintendo (HTTP 429). Retrying in 60s.',
+        },
+      });
+    });
+    expect(screen.getByRole('button', { name: /Rate limited by Nintendo \(HTTP 429\)/i })).toBeInTheDocument();
+
+    await act(async () => {
+      pushState({
+        ...makeShellState('idle'),
+        target: {
+          selectedNsaId: 'nsa-missing',
+          profile: null,
+          snapshot: null,
+          notFoundOnFriendList: true,
+        },
+      });
+    });
+    const missingBanner = screen.getByRole('button', { name: /Target Profile not found on friend list/i });
+    expect(missingBanner).toHaveTextContent('Target Profile not found on friend list');
+    missingBanner.click();
+    expect(api.openFullWindow).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain('totalPlayTime');
+    expect(container.textContent).not.toContain('firstPlayedAt');
   });
 });

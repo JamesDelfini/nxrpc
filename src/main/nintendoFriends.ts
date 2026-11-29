@@ -12,14 +12,51 @@ const VALID_ONLINE_STATES = new Set<OnlinePresenceState>(['PLAYING', 'ONLINE', '
 
 export type FriendListErrorKind = 'coral_token_expired' | 'transient';
 
+export interface CoralFriendListErrorDetails {
+  statusCode?: number | null;
+  retryAfterMs?: number | null;
+  isBackoffEligible?: boolean;
+}
+
 export class CoralFriendListError extends Error {
   readonly kind: FriendListErrorKind;
+  readonly statusCode: number | null;
+  readonly retryAfterMs: number | null;
+  readonly isBackoffEligible: boolean;
 
-  constructor(kind: FriendListErrorKind, message: string) {
+  constructor(
+    kind: FriendListErrorKind,
+    message: string,
+    details: CoralFriendListErrorDetails = {},
+  ) {
     super(message);
     this.name = 'CoralFriendListError';
     this.kind = kind;
+    this.statusCode = details.statusCode ?? null;
+    this.retryAfterMs = details.retryAfterMs ?? null;
+    this.isBackoffEligible = details.isBackoffEligible ?? false;
   }
+}
+
+/** Parses an HTTP Retry-After header (delay-seconds or HTTP-date) into milliseconds. */
+export function parseRetryAfterMs(headerValue: string | null, nowMs: number): number | null {
+  if (!headerValue) {
+    return null;
+  }
+  const trimmed = headerValue.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : null;
+  }
+  const parsedDateMs = Date.parse(trimmed);
+  if (Number.isFinite(parsedDateMs)) {
+    const deltaMs = parsedDateMs - nowMs;
+    return deltaMs > 0 ? Math.round(deltaMs) : null;
+  }
+  return null;
 }
 
 function asNonEmptyStringOrNull(value: unknown): string | null {
@@ -131,6 +168,7 @@ export async function fetchSanitizedFriendList(
   fetchFn: typeof globalThis.fetch,
   coralAccessToken: string,
   nsoVersion?: string | null,
+  nowMs: number = Date.now(),
 ): Promise<SanitizedFriendEntry[]> {
   const version = nsoVersion && nsoVersion.length > 0 ? nsoVersion : DEFAULT_NSO_VERSION;
   let response: Response;
@@ -150,11 +188,15 @@ export async function fetchSanitizedFriendList(
     throw new CoralFriendListError(
       'transient',
       `Failed to fetch friend list: ${error instanceof Error ? error.message : 'Network error'}`,
+      { statusCode: null, retryAfterMs: null, isBackoffEligible: true },
     );
   }
 
   if (response.status === 401) {
-    throw new CoralFriendListError('coral_token_expired', 'Coral access token expired (HTTP 401).');
+    throw new CoralFriendListError('coral_token_expired', 'Coral access token expired (HTTP 401).', {
+      statusCode: 401,
+      isBackoffEligible: false,
+    });
   }
 
   let data: Record<string, unknown> = {};
@@ -169,13 +211,27 @@ export async function fetchSanitizedFriendList(
 
   const coralStatus = data.status;
   if (coralStatus === 9404) {
-    throw new CoralFriendListError('coral_token_expired', 'Coral access token expired (status 9404).');
+    throw new CoralFriendListError('coral_token_expired', 'Coral access token expired (status 9404).', {
+      statusCode: response.status,
+      isBackoffEligible: false,
+    });
   }
 
+  const isRateLimitedOrServerError =
+    response.status === 429 || (response.status >= 500 && response.status <= 599);
+
   if (!response.ok || (typeof coralStatus === 'number' && coralStatus !== 0)) {
+    const retryAfterMs = isRateLimitedOrServerError
+      ? parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null, nowMs)
+      : null;
     throw new CoralFriendListError(
       'transient',
       `Coral /v3/Friend/List failed (HTTP ${response.status}, status ${String(coralStatus ?? 'unknown')}).`,
+      {
+        statusCode: response.status,
+        retryAfterMs,
+        isBackoffEligible: isRateLimitedOrServerError || !response.ok,
+      },
     );
   }
 

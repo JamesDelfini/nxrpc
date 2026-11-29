@@ -3,6 +3,7 @@ import type { AuthSessionState } from '../../shared/types';
 
 interface WatcherOnboardingPanelProps {
   auth: AuthSessionState;
+  pollingPaused?: boolean;
   onStartOAuthWindow: () => void;
   onOpenOAuthSystemBrowser: () => void;
   onSubmitOAuthRedirectUrl: (url: string) => void;
@@ -11,6 +12,7 @@ interface WatcherOnboardingPanelProps {
 
 export function WatcherOnboardingPanel({
   auth,
+  pollingPaused = false,
   onStartOAuthWindow,
   onOpenOAuthSystemBrowser,
   onSubmitOAuthRedirectUrl,
@@ -38,6 +40,9 @@ export function WatcherOnboardingPanel({
         <div className={`fw-alert ${auth.status === 'transient_error' ? 'warning' : 'error'}`} role="alert">
           {auth.reauthPrompt ? <div className="fw-alert-title">{auth.reauthPrompt}</div> : null}
           {auth.errorMessage ? <div className="fw-alert-body">{auth.errorMessage}</div> : null}
+          {auth.status === 'transient_error' && pollingPaused ? (
+            <div className="fw-alert-body">Polling is paused until authentication recovers.</div>
+          ) : null}
           {auth.status === 'transient_error' && auth.hasSessionToken ? (
             <button type="button" className="footer-btn" onClick={onRetryAuthSession}>
               Retry Sign-In
