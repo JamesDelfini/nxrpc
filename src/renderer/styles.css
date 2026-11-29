@@ -1,0 +1,491 @@
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --accent: #3b6df6;
+  --accent-hover: #4c7af8;
+  --green: #23a55a;
+  --amber: #f0b232;
+  --muted-dot: #7c8290;
+  --popover-bg: rgba(26, 28, 35, 0.96);
+  --popover-border: rgba(255, 255, 255, 0.14);
+  --surface-1: #16181f;
+  --surface-2: #1f222c;
+  --surface-3: #2a2e3b;
+  --text-1: #f2f4f8;
+  --text-2: #9ba3b4;
+  --text-3: #6c7486;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-sans);
+  color: var(--text-1);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+.popover-root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: transparent;
+}
+
+.popover {
+  width: 100%;
+  border-radius: 14px;
+  background: var(--popover-bg);
+  border: 1px solid var(--popover-border);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.08) inset;
+  padding: 14px;
+  color: var(--text-1);
+}
+
+.popover-vB {
+  width: 344px;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dot.live {
+  background: var(--green);
+  box-shadow: 0 0 8px rgba(35, 165, 90, 0.65);
+}
+
+.dot.grace,
+.dot.warning {
+  background: var(--amber);
+}
+
+.dot.idle,
+.dot.paused {
+  background: var(--muted-dot);
+}
+
+.vB-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.vB-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.vB-sync {
+  font-size: 11px;
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.vB-icon-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #2b2f3b;
+  color: var(--text-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.icon-btn:hover {
+  background: #373c4a;
+}
+
+.discord-card {
+  background: #141519;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 11px;
+  padding: 12px;
+  transition: opacity 0.2s;
+}
+
+.discord-card.dimmed {
+  opacity: 0.62;
+}
+
+.discord-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+
+.discord-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #b5bac1;
+  text-transform: uppercase;
+}
+
+.state-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+}
+
+.state-badge.live {
+  background: rgba(35, 165, 90, 0.18);
+  color: #5ee298;
+}
+
+.state-badge.grace,
+.state-badge.warning {
+  background: rgba(240, 178, 50, 0.18);
+  color: #ffd06b;
+}
+
+.discord-body {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.discord-art-wrap {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+}
+
+.discord-art {
+  width: 64px;
+  height: 64px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #23252c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.discord-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.console-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #141519;
+  border: 2px solid #141519;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.console-badge.ns1 {
+  background: #e60012;
+}
+
+.console-badge.ns2 {
+  background: #d92638;
+}
+
+.discord-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.discord-game {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f2f3f5;
+  line-height: 1.25;
+}
+
+.discord-sub {
+  font-size: 12px;
+  color: #b5bac1;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.discord-timer {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #2dc770;
+  font-weight: 600;
+  margin-top: 5px;
+}
+
+.vB-toggles {
+  margin-top: 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.vB-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vB-toggle-row:last-child {
+  border-bottom: none;
+}
+
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: #3a3f4d;
+  border: none;
+  cursor: pointer;
+  padding: 2px;
+  transition: background 0.18s;
+  flex-shrink: 0;
+}
+
+.switch.on {
+  background: var(--accent);
+}
+
+.switch-knob {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #e9edf5;
+  transform: translateX(0);
+  transition: transform 0.18s;
+}
+
+.switch.on .switch-knob {
+  transform: translateX(16px);
+}
+
+.popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.footer-btn {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #2f333e;
+  color: var(--text-1);
+  border-radius: 8px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.footer-btn:hover {
+  background: #3b404d;
+}
+
+.kbd {
+  font-size: 10px;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.shell-loading {
+  padding: 24px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Full Window Shell */
+.fw-shell {
+  min-height: 100vh;
+  background: linear-gradient(170deg, #191c25 0%, #12141b 100%);
+  color: var(--text-1);
+  display: flex;
+  flex-direction: column;
+}
+
+.fw-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 32px 22px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  -webkit-app-region: drag;
+}
+
+.fw-header button {
+  -webkit-app-region: no-drag;
+}
+
+.fw-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fw-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.fw-subtitle {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+.fw-main {
+  padding: 18px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.fw-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.fw-panel-muted {
+  opacity: 0.85;
+}
+
+.fw-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.fw-panel-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.fw-mode-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fw-mode-pill {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #232631;
+  color: var(--text-2);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.fw-mode-pill.active {
+  background: rgba(59, 109, 246, 0.24);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.fw-drawer {
+  margin-top: 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #101218;
+  overflow: hidden;
+}
+
+.fw-drawer-toggle {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  padding: 8px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.fw-drawer-toggle:hover {
+  color: var(--text-1);
+}
+
+.fw-payload-json {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: #b7c2d6;
+  overflow-x: auto;
+}
+
+.fw-placeholder-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
