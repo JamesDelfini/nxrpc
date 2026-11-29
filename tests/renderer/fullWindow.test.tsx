@@ -93,6 +93,16 @@ function makeShellState(mode: PreviewMode): AppShellState {
   return {
     preview: previews[mode],
     settings,
+    auth: {
+      status: 'authenticated',
+      hasSessionToken: true,
+      pendingSystemBrowserUrl: false,
+      activeFProvider: 'imink',
+      watcherAccount: { country: 'US', language: 'en-US', displayName: 'Watcher' },
+      errorMessage: null,
+      reauthPrompt: null,
+    },
+    fProviderCustomUrl: null,
     popoverVisible: false,
     fullWindowVisible: true,
   };
@@ -125,6 +135,12 @@ function installFullStubBridge(initialMode: PreviewMode = 'live') {
       for (const fn of listeners) fn(state);
       return state;
     }),
+    startOAuthWindow: vi.fn(async () => state),
+    openOAuthSystemBrowser: vi.fn(async () => state),
+    submitOAuthRedirectUrl: vi.fn(async () => state),
+    retryAuthSession: vi.fn(async () => state),
+    signOut: vi.fn(async () => state),
+    setFProviderUrl: vi.fn(async () => state),
     openFullWindow: vi.fn(async () => {}),
     hidePopover: vi.fn(async () => {}),
     quit: vi.fn(async () => {}),

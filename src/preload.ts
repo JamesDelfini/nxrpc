@@ -9,6 +9,17 @@ const nxrpcApi: NxrpcApi = {
   pollNow: () => ipcRenderer.invoke(IPC_CHANNELS.POLL_NOW) as Promise<AppShellState>,
   setPreviewStubMode: (mode: PreviewMode) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_PREVIEW_STUB_MODE, mode) as Promise<AppShellState>,
+  startOAuthWindow: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.START_OAUTH_WINDOW) as Promise<AppShellState>,
+  openOAuthSystemBrowser: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER) as Promise<AppShellState>,
+  submitOAuthRedirectUrl: (redirectUrl: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL, redirectUrl) as Promise<AppShellState>,
+  retryAuthSession: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.RETRY_AUTH_SESSION) as Promise<AppShellState>,
+  signOut: () => ipcRenderer.invoke(IPC_CHANNELS.SIGN_OUT) as Promise<AppShellState>,
+  setFProviderUrl: (url: string | null) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_F_PROVIDER_URL, url) as Promise<AppShellState>,
   openFullWindow: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_FULL_WINDOW) as Promise<void>,
   hidePopover: () => ipcRenderer.invoke(IPC_CHANNELS.HIDE_POPOVER) as Promise<void>,
   quit: () => ipcRenderer.invoke(IPC_CHANNELS.QUIT_APP) as Promise<void>,

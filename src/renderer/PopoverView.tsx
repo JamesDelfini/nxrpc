@@ -23,8 +23,18 @@ export function PopoverView({
   onHidePopover,
   onQuit,
 }: PopoverViewProps) {
-  const { preview, settings } = shellState;
+  const { preview, settings, auth } = shellState;
   const presentation = getPreviewPresentation(preview);
+  const authBannerText =
+    auth.status === 'reauth_required'
+      ? (auth.reauthPrompt ?? 'Re-authenticate Watcher Account')
+      : auth.status === 'transient_error'
+        ? 'Auth refresh paused · Open Full Window'
+        : auth.status === 'vault_unavailable'
+          ? 'Keychain encryption unavailable'
+          : auth.status === 'unauthenticated' || auth.status === 'signing_in'
+            ? 'Watcher Account setup required'
+            : null;
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -71,6 +81,12 @@ export function PopoverView({
       </div>
 
       <DiscordActivityCard preview={preview} settings={settings} nowMs={nowMs} />
+
+      {authBannerText ? (
+        <button type="button" className="vB-auth-banner" onClick={onOpenFullWindow}>
+          {authBannerText}
+        </button>
+      ) : null}
 
       <ActivityToggleList settings={settings} onUpdateSettings={onUpdateSettings} />
 
