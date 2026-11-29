@@ -124,6 +124,7 @@ function makeShellState(mode: PreviewMode): AppShellState {
     },
     gracePeriodSec: 180,
     fProviderCustomUrl: null,
+    discordClientId: null,
     popoverVisible: false,
     fullWindowVisible: true,
   };
@@ -162,6 +163,11 @@ function installFullStubBridge(initialMode: PreviewMode = 'live', overrides: Par
     retryAuthSession: vi.fn(async () => state),
     signOut: vi.fn(async () => state),
     setFProviderUrl: vi.fn(async () => state),
+    setDiscordClientId: vi.fn(async (clientId) => {
+      state = { ...state, discordClientId: clientId };
+      for (const fn of listeners) fn(state);
+      return state;
+    }),
     setGracePeriodSec: vi.fn(async (seconds) => {
       state = { ...state, gracePeriodSec: seconds };
       for (const fn of listeners) fn(state);
@@ -299,5 +305,179 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(api.setGracePeriodSec).toHaveBeenCalledWith(120);
     expect(container.textContent).not.toContain('totalPlayTime');
     expect(container.textContent).not.toContain('firstPlayedAt');
+  });
+
+  it('syncs Publish/sysDescription/Badge switches across Popover and Full Window, mirrors Raw RPC Payload across all 5 states, and configures Custom Discord Client ID', async () => {
+    const user = userEvent.setup();
+    const baseNow = 1_700_000_000_000;
+
+    const buildPayloadForState = (
+      mode: PreviewMode,
+      settings: ActivityToggleSettings,
+    ): Record<string, unknown> | null => {
+      if (!settings.publishRpc || mode === 'paused' || mode === 'idle') {
+        return null;
+      }
+      const base: Record<string, unknown> = {
+        details: 'Mario Kart World',
+        large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+        large_text: 'Mario Kart World',
+        timestamps: { start: Math.floor((baseNow - 90_000) / 1000) },
+        status_display_type: 'Details',
+      };
+      if (settings.showSysDescription) {
+        base.state = 'Online Knockout Tour · 24 Players';
+      }
+      if (settings.showConsoleBadge) {
+        base.small_image = 'badge_switch_2';
+        base.small_text = 'Nintendo Switch 2';
+      }
+      return mode === 'discord_offline' ? { queuedForDiscordReconnect: base } : base;
+    };
+
+    const initial = makeShellState('live');
+    initial.preview = {
+      ...initial.preview,
+      imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+      outgoingDiscordPayload: buildPayloadForState('live', initial.settings),
+    };
+
+    let currentState = initial;
+    const listeners = new Set<(next: AppShellState) => void>();
+    const emit = (next: AppShellState) => {
+      currentState = next;
+      for (const fn of listeners) fn(next);
+    };
+
+    const api: NxrpcApi = {
+      getShellState: vi.fn(async () => currentState),
+      updateSettings: vi.fn(async (patch) => {
+        const nextSettings = { ...currentState.settings, ...patch };
+        const baseMode = currentState.preview.mode === 'paused' ? 'live' : currentState.preview.mode;
+        const nextMode: PreviewMode = !nextSettings.publishRpc ? 'paused' : baseMode;
+        emit({
+          ...currentState,
+          settings: nextSettings,
+          preview: {
+            ...currentState.preview,
+            mode: nextMode,
+            outgoingDiscordPayload: buildPayloadForState(nextMode, nextSettings),
+          },
+        });
+        return currentState;
+      }),
+      pollNow: vi.fn(async () => currentState),
+      setPreviewStubMode: vi.fn(async (mode) => {
+        const nextBase = makeShellState(mode);
+        const nextSettings = { ...currentState.settings, publishRpc: mode !== 'paused' };
+        emit({
+          ...nextBase,
+          settings: nextSettings,
+          discordClientId: currentState.discordClientId,
+          preview: {
+            ...nextBase.preview,
+            outgoingDiscordPayload: buildPayloadForState(mode, nextSettings),
+          },
+        });
+        return currentState;
+      }),
+      startOAuthWindow: vi.fn(async () => currentState),
+      openOAuthSystemBrowser: vi.fn(async () => currentState),
+      submitOAuthRedirectUrl: vi.fn(async () => currentState),
+      retryAuthSession: vi.fn(async () => currentState),
+      signOut: vi.fn(async () => currentState),
+      setFProviderUrl: vi.fn(async () => currentState),
+      setDiscordClientId: vi.fn(async (clientId) => {
+        emit({ ...currentState, discordClientId: clientId });
+        return currentState;
+      }),
+      setGracePeriodSec: vi.fn(async () => currentState),
+      refreshFriendList: vi.fn(async () => currentState),
+      selectTargetProfile: vi.fn(async () => currentState),
+      openFullWindow: vi.fn(async () => {}),
+      hidePopover: vi.fn(async () => {}),
+      quit: vi.fn(async () => {}),
+      subscribe: vi.fn((listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      }),
+    };
+    window.nxrpc = api;
+
+    render(
+      <div>
+        <div data-testid="popover-mount">
+          <App view="popover" />
+        </div>
+        <div data-testid="full-mount">
+          <App view="full" />
+        </div>
+      </div>,
+    );
+
+    const { within } = await import('@testing-library/react');
+    const popoverScope = within(screen.getByTestId('popover-mount'));
+    const fullScope = within(screen.getByTestId('full-mount'));
+
+    expect(await popoverScope.findByText('Mario Kart World')).toBeInTheDocument();
+    expect(await fullScope.findByRole('heading', { name: 'Live Discord Preview' })).toBeInTheDocument();
+
+    // Open Raw RPC Payload drawer in Full Window
+    await user.click(fullScope.getByRole('button', { name: /Raw RPC Payload/i }));
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"state": "Online Knockout Tour · 24 Players"');
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"small_image": "badge_switch_2"');
+
+    // Toggle Show sysDescription OFF in Popover -> updates BOTH Popover card and Full Window card + Raw RPC Payload
+    await user.click(popoverScope.getByRole('switch', { name: 'Show sysDescription' }));
+    expect(popoverScope.getByRole('switch', { name: 'Show sysDescription' })).toHaveAttribute('aria-checked', 'false');
+    expect(fullScope.getByRole('switch', { name: 'Show sysDescription' })).toHaveAttribute('aria-checked', 'false');
+    expect(fullScope.getByTestId('raw-rpc-payload').textContent).not.toContain('"state"');
+
+    // Toggle Console Generation Badge OFF in Full Window -> updates BOTH views and removes small_image from Raw RPC Payload
+    await user.click(fullScope.getByRole('switch', { name: 'Console Generation Badge' }));
+    expect(popoverScope.getByRole('switch', { name: 'Console Generation Badge' })).toHaveAttribute('aria-checked', 'false');
+    expect(popoverScope.queryByText('S2')).not.toBeInTheDocument();
+    expect(fullScope.getByTestId('raw-rpc-payload').textContent).not.toContain('small_image');
+
+    // Toggle Publish to Discord OFF in Popover -> both views show Paused and Raw RPC Payload becomes null
+    await user.click(popoverScope.getByRole('switch', { name: 'Publish to Discord' }));
+    expect(popoverScope.getByText('Paused')).toBeInTheDocument();
+    expect(fullScope.getByRole('status')).toHaveTextContent('Paused');
+    expect(fullScope.getByRole('switch', { name: 'Publish to Discord' })).toHaveAttribute('aria-checked', 'false');
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('null // No activity published to Discord');
+
+    // Toggle Publish to Discord ON in Full Window -> both views restore Live on Discord and payload
+    await user.click(fullScope.getByRole('switch', { name: 'Publish to Discord' }));
+    expect(popoverScope.getByText('Live on Discord')).toBeInTheDocument();
+    expect(fullScope.getByRole('status')).toHaveTextContent('Live on Discord');
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"details": "Mario Kart World"');
+
+    // Switch through Grace Period, Discord Offline, and Idle -> both views mirror state & drawer never contains playtime
+    await user.click(fullScope.getByRole('button', { name: /^Discord Offline$/i }));
+    expect(popoverScope.getByText('Discord Offline')).toBeInTheDocument();
+    expect(fullScope.getByRole('status')).toHaveTextContent('Discord Offline');
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"queuedForDiscordReconnect"');
+
+    await user.click(fullScope.getByRole('button', { name: /^Grace Period$/i }));
+    expect(popoverScope.getByText('Grace · 02:18')).toBeInTheDocument();
+    expect(fullScope.getByRole('status')).toHaveTextContent('Grace · 02:18');
+
+    await user.click(fullScope.getByRole('button', { name: /^Idle$/i }));
+    expect(popoverScope.getByText('Idle')).toBeInTheDocument();
+    expect(fullScope.getByRole('status')).toHaveTextContent('Idle');
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('null // No activity published to Discord');
+
+    // Configure Custom Discord Client ID and reset to bundled default
+    const clientIdInput = fullScope.getByLabelText(/Custom Discord Client ID/i);
+    await user.type(clientIdInput, '987654321098765432');
+    await user.click(fullScope.getByRole('button', { name: /Save Client ID/i }));
+    expect(api.setDiscordClientId).toHaveBeenCalledWith('987654321098765432');
+    expect(fullScope.getByText(/Using custom Discord Client ID: 987654321098765432/i)).toBeInTheDocument();
+
+    const useDefaultBtns = fullScope.getAllByRole('button', { name: /Use Default/i });
+    await user.click(useDefaultBtns.at(-1)!);
+    expect(api.setDiscordClientId).toHaveBeenCalledWith(null);
   });
 });

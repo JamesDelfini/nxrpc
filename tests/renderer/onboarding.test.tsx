@@ -61,6 +61,7 @@ function makeAuthShellState(
     },
     gracePeriodSec: 180,
     fProviderCustomUrl: null,
+    discordClientId: null,
     popoverVisible: false,
     fullWindowVisible: true,
     ...shellOverrides,
@@ -139,6 +140,7 @@ function installOnboardingBridge(initialState: AppShellState) {
       });
       return state;
     }),
+    setDiscordClientId: vi.fn(async () => state),
     setGracePeriodSec: vi.fn(async () => state),
     refreshFriendList: vi.fn(async () => state),
     selectTargetProfile: vi.fn(async () => state),

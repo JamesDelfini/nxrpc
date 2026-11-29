@@ -57,6 +57,7 @@ function makeFriendPickerShellState(overrides: Partial<AppShellState> = {}): App
     },
     gracePeriodSec: 180,
     fProviderCustomUrl: null,
+    discordClientId: null,
     popoverVisible: false,
     fullWindowVisible: true,
     ...overrides,
@@ -92,6 +93,7 @@ function installFriendPickerBridge(
     retryAuthSession: vi.fn(async () => state),
     signOut: vi.fn(async () => state),
     setFProviderUrl: vi.fn(async () => state),
+    setDiscordClientId: vi.fn(async () => state),
     setGracePeriodSec: vi.fn(async () => state),
     refreshFriendList: vi.fn(async () => {
       if (handlers.onRefresh) {

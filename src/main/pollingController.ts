@@ -1,3 +1,4 @@
+import { DEFAULT_DISCORD_CLIENT_ID } from '../shared/constants';
 import type {
   ActivityToggleSettings,
   FriendPickerState,
@@ -18,6 +19,7 @@ import {
 import { buildDiscordActivityInput, type SanitizedBasePresence } from './previewState';
 import {
   DEFAULT_GRACE_PERIOD_SEC,
+  normalizeDiscordClientId,
   normalizeGracePeriodSec,
   type PersistedAppConfig,
   type SettingsStore,
@@ -25,6 +27,7 @@ import {
 
 const ACTIVE_POLL_INTERVAL_MS = 30_000;
 const IDLE_POLL_INTERVAL_MS = 60_000;
+const DISCORD_RECONNECT_INTERVAL_MS = 15_000;
 const BACKOFF_STEPS_MS = [60_000, 120_000, 300_000, 900_000] as const;
 const MAX_BACKOFF_MS = 900_000;
 
@@ -55,6 +58,7 @@ export interface PollingSnapshot {
   friends: FriendPickerState;
   polling: PollingState;
   gracePeriodSec: number;
+  discordClientId: string | null;
 }
 
 export interface PollingControllerDeps {
@@ -79,7 +83,8 @@ export interface PollingController {
   onSignedOut: () => void;
   selectTargetProfile: (rawNsaId: string | null) => Promise<boolean>;
   setGracePeriodSec: (rawSeconds: number) => Promise<void>;
-  syncDiscordActivity: () => Promise<void>;
+  setDiscordClientId: (rawClientId: string | null) => Promise<void>;
+  syncDiscordActivity: (options?: { forceClear?: boolean }) => Promise<void>;
   getActiveBase: () => SanitizedBasePresence;
   setStubBase: (nextBase: SanitizedBasePresence) => void;
   dispose: () => void;
@@ -98,6 +103,11 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
   let lastSyncAtMs: number | null = null;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let graceTimer: ReturnType<typeof setTimeout> | null = null;
+  let discordReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let unsubscribeDiscordDisconnect: (() => void) | null = null;
+  let discordClientIdOverride: string | null = null;
+  const getEffectiveDiscordClientId = (): string =>
+    discordClientIdOverride ?? DEFAULT_DISCORD_CLIENT_ID;
   let pollGeneration = 0;
   let inFlightPoll: Promise<void> | null = null;
 
@@ -136,6 +146,44 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
     }
   };
 
+  const clearDiscordReconnectTimer = (): void => {
+    if (discordReconnectTimer !== null) {
+      clearTimeout(discordReconnectTimer);
+      discordReconnectTimer = null;
+    }
+  };
+
+  const refreshBaseModeFromDiscord = (): void => {
+    if (!activePlaySession || activePlaySession.isRestoredCandidate) {
+      return;
+    }
+    const onlineMode = activePlaySession.graceExpiresAtMs !== null ? 'grace' : 'live';
+    activeBase = {
+      ...activeBase,
+      baseMode: deps.discordTransport.isConnected() ? onlineMode : 'discord_offline',
+    };
+  };
+
+  let attemptDiscordConnect!: () => Promise<void>;
+
+  const scheduleDiscordReconnect = (): void => {
+    if (
+      disposed ||
+      !deps.discordTransport.connect ||
+      deps.discordTransport.isConnected() ||
+      discordReconnectTimer !== null
+    ) {
+      return;
+    }
+    discordReconnectTimer = setTimeout(() => {
+      discordReconnectTimer = null;
+      if (!disposed) {
+        void attemptDiscordConnect();
+      }
+    }, DISCORD_RECONNECT_INTERVAL_MS);
+    unrefTimer(discordReconnectTimer);
+  };
+
   const resetPollingIdle = (): void => {
     clearPollTimer();
     pollingState = {
@@ -162,16 +210,51 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
     }
   };
 
-  const syncDiscordActivity = async (): Promise<void> => {
+  const syncDiscordActivity = async (options?: { forceClear?: boolean }): Promise<void> => {
+    refreshBaseModeFromDiscord();
     if (!deps.discordTransport.isConnected()) {
       return;
     }
-    const activity = buildDiscordActivityInput(activeBase, deps.getSettings());
+    const canPublishTarget =
+      targetState.selectedNsaId !== null &&
+      deps.authController.getSnapshot().auth.status === 'authenticated';
+    const activity = canPublishTarget ? buildDiscordActivityInput(activeBase, deps.getSettings()) : null;
     if (activity) {
-      await deps.discordTransport.setActivity?.(activity).catch(() => {});
-      hasPublishedActivity = true;
-    } else if (hasPublishedActivity) {
+      try {
+        await deps.discordTransport.setActivity?.(activity);
+        hasPublishedActivity = true;
+      } catch {
+        hasPublishedActivity = false;
+        if (!deps.discordTransport.isConnected()) {
+          refreshBaseModeFromDiscord();
+          scheduleDiscordReconnect();
+        }
+      }
+    } else if (hasPublishedActivity || options?.forceClear) {
       await clearDiscordPresence();
+    }
+  };
+
+  attemptDiscordConnect = async (): Promise<void> => {
+    if (disposed || !deps.discordTransport.connect) {
+      return;
+    }
+    try {
+      await deps.discordTransport.connect(getEffectiveDiscordClientId());
+    } catch {
+      // Discord is offline or not running yet; retry on the 15s loop.
+    }
+    if (disposed) {
+      return;
+    }
+    if (deps.discordTransport.isConnected()) {
+      clearDiscordReconnectTimer();
+      await syncDiscordActivity();
+      if (!disposed) {
+        deps.onStateChanged();
+      }
+    } else {
+      scheduleDiscordReconnect();
     }
   };
 
@@ -479,10 +562,27 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
 
   const init = async (persistedConfig: PersistedAppConfig): Promise<void> => {
     gracePeriodSec = persistedConfig.gracePeriodSec;
+    discordClientIdOverride = persistedConfig.discordClientId ?? null;
     targetState = {
       ...targetState,
       selectedNsaId: persistedConfig.targetNsaId,
     };
+    unsubscribeDiscordDisconnect =
+      deps.discordTransport.onDisconnected?.(() => {
+        if (disposed) {
+          return;
+        }
+        hasPublishedActivity = false;
+        refreshBaseModeFromDiscord();
+        deps.onStateChanged();
+        scheduleDiscordReconnect();
+      }) ?? null;
+    if (deps.discordTransport.connect) {
+      await deps.discordTransport.connect(getEffectiveDiscordClientId()).catch(() => {});
+      if (!deps.discordTransport.isConnected()) {
+        scheduleDiscordReconnect();
+      }
+    }
     const persistedPlaySession = deps.playSessionStore.load();
     const restoredCandidate = restorePlaySessionCandidate(
       persistedPlaySession,
@@ -583,6 +683,29 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
     deps.onStateChanged();
   };
 
+  const setDiscordClientId = async (rawClientId: string | null): Promise<void> => {
+    const nextOverride = normalizeDiscordClientId(rawClientId);
+    const prevEffective = getEffectiveDiscordClientId();
+    discordClientIdOverride = nextOverride;
+    await deps.settingsStore.update({ discordClientId: nextOverride });
+
+    if (getEffectiveDiscordClientId() === prevEffective) {
+      deps.onStateChanged();
+      return;
+    }
+
+    clearDiscordReconnectTimer();
+    hasPublishedActivity = false;
+    await deps.discordTransport.disconnect?.().catch(() => {});
+    if (deps.discordTransport.connect) {
+      await attemptDiscordConnect();
+      return;
+    }
+    refreshBaseModeFromDiscord();
+    await syncDiscordActivity();
+    deps.onStateChanged();
+  };
+
   const onSignedOut = (): void => {
     pollGeneration += 1;
     resetPollingIdle();
@@ -606,6 +729,10 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
     pollGeneration += 1;
     resetPollingIdle();
     clearGraceTimer();
+    clearDiscordReconnectTimer();
+    unsubscribeDiscordDisconnect?.();
+    unsubscribeDiscordDisconnect = null;
+    void deps.discordTransport.disconnect?.().catch(() => {});
   };
 
   const getSnapshot = (): PollingSnapshot => {
@@ -632,6 +759,7 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
       friends: { ...friendsState, items: [...friendsState.items] },
       polling: { ...pollingState },
       gracePeriodSec,
+      discordClientId: discordClientIdOverride,
     };
   };
 
@@ -644,6 +772,7 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
     onSignedOut,
     selectTargetProfile,
     setGracePeriodSec,
+    setDiscordClientId,
     syncDiscordActivity,
     getActiveBase: () => activeBase,
     setStubBase: (nextBase) => {

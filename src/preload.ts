@@ -20,6 +20,8 @@ const nxrpcApi: NxrpcApi = {
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.SIGN_OUT) as Promise<AppShellState>,
   setFProviderUrl: (url: string | null) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_F_PROVIDER_URL, url) as Promise<AppShellState>,
+  setDiscordClientId: (clientId: string | null) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, clientId) as Promise<AppShellState>,
   setGracePeriodSec: (seconds: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_GRACE_PERIOD, seconds) as Promise<AppShellState>,
   refreshFriendList: () =>

@@ -10,10 +10,23 @@ export interface PersistedAppConfig {
   fProviderCustomUrl: string | null;
   targetNsaId: string | null;
   gracePeriodSec: number;
+  discordClientId?: string | null;
 }
 
 function asNonEmptyStringOrNull(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+/** Validates and normalizes an optional custom Discord Application Client ID override. */
+export function normalizeDiscordClientId(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || /\s/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
 }
 
 /** Validates and clamps configurable Grace Period duration in seconds (0..3600, default 180). */
@@ -43,12 +56,14 @@ export class SettingsStore {
         fProviderCustomUrl: normalizeCustomFProviderUrl(parsed?.fProviderCustomUrl ?? null),
         targetNsaId: asNonEmptyStringOrNull(parsed?.targetNsaId),
         gracePeriodSec: normalizeGracePeriodSec(parsed?.gracePeriodSec),
+        discordClientId: normalizeDiscordClientId(parsed?.discordClientId),
       };
     } catch {
       return {
         fProviderCustomUrl: null,
         targetNsaId: null,
         gracePeriodSec: DEFAULT_GRACE_PERIOD_SEC,
+        discordClientId: null,
       };
     }
   }
@@ -63,6 +78,10 @@ export class SettingsStore {
     const gracePeriodSec = normalizeGracePeriodSec(config.gracePeriodSec);
     if (gracePeriodSec !== DEFAULT_GRACE_PERIOD_SEC) {
       serialized.gracePeriodSec = gracePeriodSec;
+    }
+    const discordClientId = normalizeDiscordClientId(config.discordClientId);
+    if (discordClientId !== null) {
+      serialized.discordClientId = discordClientId;
     }
     await fs.writeFile(tempPath, JSON.stringify(serialized, null, 2), 'utf8');
     await fs.rename(tempPath, this.filePath);
@@ -79,6 +98,10 @@ export class SettingsStore {
         patch.gracePeriodSec !== undefined
           ? normalizeGracePeriodSec(patch.gracePeriodSec)
           : current.gracePeriodSec,
+      discordClientId:
+        patch.discordClientId !== undefined
+          ? normalizeDiscordClientId(patch.discordClientId)
+          : (current.discordClientId ?? null),
     };
     await this.save(next);
     return next;

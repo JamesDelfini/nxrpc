@@ -194,7 +194,7 @@ export function evaluateTargetPresence(
             graceExpiresAtMs,
           },
           base: {
-            baseMode: 'grace',
+            baseMode: discordConnected ? 'grace' : 'discord_offline',
             targetName: target.name,
             platform: currentSession.platform ?? target.presence.platform,
             gameName: currentSession.gameName,
