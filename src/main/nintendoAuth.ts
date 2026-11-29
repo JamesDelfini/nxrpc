@@ -369,6 +369,12 @@ export async function authenticateCoralSession(
     coralAccessToken.length === 0
   ) {
     const endpointLabel = options.renewWithGetToken ? '/v4/Account/GetToken' : '/v4/Account/Login';
+    if (coralStatus === 9407) {
+      throw new NintendoAuthError(
+        'transient',
+        `This Nintendo Account is not linked to a Nintendo Switch console profile (Coral status 9407, ${endpointLabel}). Link the Watcher Account once on a Switch or Switch 2 console (System Settings → Users → Link Nintendo Account), then press Retry Sign-In. Your session_token is preserved.`,
+      );
+    }
     const upgradeHint = coralStatus === 9427 ? ' (NSO version mismatch — retry or update)' : '';
     throw new NintendoAuthError(
       'transient',

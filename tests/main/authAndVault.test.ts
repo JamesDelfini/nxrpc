@@ -860,6 +860,45 @@ describe('Coral v4, nxapi-auth, and pre-sign-in consent regressions', () => {
     expect(runtime!.getState().auth.status).toBe('authenticated');
   });
 
+  it('explains Coral status 9407 (NSA_NOT_LINKED) as an unlinked Watcher Account with actionable guidance while preserving session_token', async () => {
+    const baseFetch = createNintendoMockFetch({ sessionToken: 'sess-unlinked' });
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Account/Login') {
+        return encodeCoralTestBinary({
+          status: 9407,
+          errorMessage: 'Nintendo Switch Account is not linked.',
+          correlationId: 'corr-9407',
+        });
+      }
+      return baseFetch(input, init);
+    });
+
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
+    tempDirsToClean.push(harness.dataDir);
+    await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: harness.fetchImpl,
+      discordTransport: harness.discordTransport,
+    });
+
+    await acceptZncaOnboarding(harness);
+    await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    const st = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
+    const result = await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      `npf71b963c1b7b6d119://auth#session_token_code=code-9407&state=${encodeURIComponent(st)}`,
+    );
+
+    expect(result.auth.status).toBe('transient_error');
+    expect(result.auth.hasSessionToken).toBe(true);
+    expect(result.auth.errorMessage).toMatch(/not linked to a Nintendo Switch/i);
+    expect(result.auth.errorMessage).toMatch(/link/i);
+    expect(result.auth.errorMessage).toMatch(/9407/);
+    expect(result.auth.errorMessage).toMatch(/session_token is preserved/i);
+  });
+
   it('supports custom self-hosted znca URL without nxapi-auth when oauth-protected-resource returns 404 and skips hosted consent gate', async () => {
     const reqBytes = Buffer.from('custom-login-req');
     const resBytes = Buffer.from('custom-login-res');
