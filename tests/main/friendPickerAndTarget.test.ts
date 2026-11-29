@@ -77,6 +77,7 @@ function createRuntimeHarness(options: {
     onWindowAllClosed: () => {},
     quit: () => {},
     setDockVisible: () => {},
+    setLaunchAtLogin: () => {},
     createWindow: makeWindow,
     createOAuthWindow: (_opts: OAuthWindowOptions): HostOAuthWindow => ({
       loadURL: async () => {},

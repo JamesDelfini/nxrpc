@@ -167,7 +167,7 @@ export function FullWindowView({
           </div>
           <ActivityToggleList
             settings={settings}
-            includeShowInDock
+            includeSystemToggles
             onUpdateSettings={onUpdateSettings}
           />
           <FProviderSettingsForm

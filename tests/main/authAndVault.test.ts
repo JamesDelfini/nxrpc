@@ -99,6 +99,7 @@ function createTestHarness(options: {
     onWindowAllClosed: () => {},
     quit: () => {},
     setDockVisible: () => {},
+    setLaunchAtLogin: () => {},
     createWindow: makeWindow,
     createOAuthWindow: (winOpts: OAuthWindowOptions): HostOAuthWindow => {
       const redirectListeners: Array<(event: OAuthNavigationEvent) => void> = [];

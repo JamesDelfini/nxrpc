@@ -28,6 +28,7 @@ function makeAuthShellState(
       showSysDescription: true,
       showConsoleBadge: true,
       showInDock: false,
+      launchAtLogin: false,
     },
     auth: {
       status: 'unauthenticated',

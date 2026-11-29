@@ -112,6 +112,7 @@ export interface ElectronHost {
   onWindowAllClosed: (listener: () => void) => void;
   quit: () => void;
   setDockVisible: (visible: boolean) => void;
+  setLaunchAtLogin: (enabled: boolean) => void;
   createWindow: (options: HostWindowOptions) => HostWindow;
   createOAuthWindow: (options: OAuthWindowOptions) => HostOAuthWindow;
   createTemplateImage: (representations: TemplateImageRepresentation[]) => HostImage;

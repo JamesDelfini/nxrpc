@@ -25,6 +25,7 @@ function makeFriendPickerShellState(overrides: Partial<AppShellState> = {}): App
       showSysDescription: true,
       showConsoleBadge: true,
       showInDock: false,
+      launchAtLogin: false,
     },
     auth: {
       status: 'authenticated',

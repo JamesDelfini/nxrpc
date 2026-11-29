@@ -166,6 +166,7 @@ function createFakeHost(options: { singleInstanceLock?: boolean } = {}) {
     setDockVisible: (visible) => {
       dockCalls.push(visible);
     },
+    setLaunchAtLogin: () => {},
     createWindow: (winOpts) => {
       const win = new FakeWindow(winOpts);
       createdWindows.push({ options: winOpts, win });
@@ -340,7 +341,7 @@ describe('createAppRuntime', () => {
     tray.triggerRightClick();
     expect(tray.poppedMenus).toHaveLength(1);
     const menuLabels = tray.poppedMenus[0]!.map((item) => ('label' in item ? item.label : '---'));
-    expect(menuLabels).toEqual(['Open Full Window', '---', 'Quit']);
+    expect(menuLabels).toEqual(['Open Full Window', 'Pause RPC', 'Poll Now', '---', 'Quit']);
     const openItem = tray.poppedMenus[0]![0]!;
     if ('click' in openItem) openItem.click();
     expect(fullEntry.win.isVisible()).toBe(true);
