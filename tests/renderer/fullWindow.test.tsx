@@ -13,6 +13,7 @@ function makeShellState(mode: PreviewMode): AppShellState {
     showSysDescription: true,
     showConsoleBadge: true,
     showInDock: false,
+    launchAtLogin: false,
   };
 
   const previews: Record<PreviewMode, PresencePreviewState> = {
@@ -162,7 +163,11 @@ function installFullStubBridge(initialMode: PreviewMode = 'live', overrides: Par
     submitOAuthRedirectUrl: vi.fn(async () => state),
     retryAuthSession: vi.fn(async () => state),
     signOut: vi.fn(async () => state),
-    setFProviderUrl: vi.fn(async () => state),
+    setFProviderUrl: vi.fn(async (url) => {
+      state = { ...state, fProviderCustomUrl: url };
+      for (const fn of listeners) fn(state);
+      return state;
+    }),
     setDiscordClientId: vi.fn(async (clientId) => {
       state = { ...state, discordClientId: clientId };
       for (const fn of listeners) fn(state);
@@ -479,5 +484,63 @@ describe('Full Window shell via window.nxrpc seam', () => {
     const useDefaultBtns = fullScope.getAllByRole('button', { name: /Use Default/i });
     await user.click(useDefaultBtns.at(-1)!);
     expect(api.setDiscordClientId).toHaveBeenCalledWith(null);
+  });
+
+  it('renders and saves all macOS Full Window Settings (Show in Dock, Launch at Login, Grace Period, Custom f-Provider URL, Custom Discord Client ID) without exposing system toggles in Popover', async () => {
+    const user = userEvent.setup();
+    const { api } = installFullStubBridge('live', {
+      fProviderCustomUrl: null,
+      gracePeriodSec: 180,
+      discordClientId: null,
+    });
+
+    render(
+      <div>
+        <div data-testid="popover-scope">
+          <App view="popover" />
+        </div>
+        <div data-testid="full-scope">
+          <App view="full" />
+        </div>
+      </div>,
+    );
+
+    const { within } = await import('@testing-library/react');
+    const popoverScope = within(screen.getByTestId('popover-scope'));
+    const fullScope = within(screen.getByTestId('full-scope'));
+
+    const launchSwitch = await fullScope.findByRole('switch', { name: 'Launch at Login' });
+    const dockSwitch = fullScope.getByRole('switch', { name: 'Show in Dock' });
+    expect(launchSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(dockSwitch).toHaveAttribute('aria-checked', 'false');
+
+    // Popover must keep only the 3 activity switches and never show Dock/Login settings
+    expect(popoverScope.queryByRole('switch', { name: 'Show in Dock' })).not.toBeInTheDocument();
+    expect(popoverScope.queryByRole('switch', { name: 'Launch at Login' })).not.toBeInTheDocument();
+
+    await user.click(launchSwitch);
+    expect(api.updateSettings).toHaveBeenCalledWith({ launchAtLogin: true });
+    expect(launchSwitch).toHaveAttribute('aria-checked', 'true');
+
+    await user.click(dockSwitch);
+    expect(api.updateSettings).toHaveBeenCalledWith({ showInDock: true });
+    expect(dockSwitch).toHaveAttribute('aria-checked', 'true');
+
+    const fUrlInput = fullScope.getByLabelText(/Custom f-Provider URL/i);
+    await user.type(fUrlInput, 'https://znca.local.example/api/znca/f');
+    await user.click(fullScope.getByRole('button', { name: /Save Provider URL/i }));
+    expect(api.setFProviderUrl).toHaveBeenCalledWith('https://znca.local.example/api/znca/f');
+    expect(fullScope.getByText(/Using custom f provider: https:\/\/znca\.local\.example\/api\/znca\/f/i)).toBeInTheDocument();
+
+    const graceInput = fullScope.getByLabelText(/Grace Period/i);
+    await user.clear(graceInput);
+    await user.type(graceInput, '240');
+    await user.click(fullScope.getByRole('button', { name: /Save Grace Period/i }));
+    expect(api.setGracePeriodSec).toHaveBeenCalledWith(240);
+
+    const clientIdInput = fullScope.getByLabelText(/Custom Discord Client ID/i);
+    await user.type(clientIdInput, '123456789012345678');
+    await user.click(fullScope.getByRole('button', { name: /Save Client ID/i }));
+    expect(api.setDiscordClientId).toHaveBeenCalledWith('123456789012345678');
   });
 });

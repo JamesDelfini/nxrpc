@@ -19,6 +19,7 @@ function makeShellState(
     showSysDescription: true,
     showConsoleBadge: true,
     showInDock: false,
+    launchAtLogin: false,
     ...overrides.settings,
   };
 

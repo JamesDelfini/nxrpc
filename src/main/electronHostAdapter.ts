@@ -27,13 +27,27 @@ import type {
   TrayMenuItem,
 } from './electronHost';
 
+export interface SmokeHostObserver {
+  onWindowCreated: (details: {
+    kind: AppWindowKind;
+    webPreferences: HostWindowOptions['webPreferences'];
+    win: BrowserWindow;
+  }) => void;
+  onTrayCreated: (details: {
+    isTemplateImage: boolean;
+    representations: TemplateImageRepresentation[];
+  }) => void;
+}
+
 export interface ElectronHostAdapterConfig {
   devServerUrl: string | undefined;
   rendererName: string;
+  smokeObserver?: SmokeHostObserver;
 }
 
 export function createElectronHostAdapter(config: ElectronHostAdapterConfig): ElectronHost {
   const nativeImages = new WeakMap<HostImage, NativeImage>();
+  const imageRepresentations = new WeakMap<HostImage, TemplateImageRepresentation[]>();
   let lockResult: boolean | null = null;
 
   const loadViewIntoWindow = async (win: BrowserWindow, view: AppWindowKind): Promise<void> => {
@@ -75,6 +89,17 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         app.dock?.hide();
       }
     },
+    setLaunchAtLogin: (enabled) => {
+      if (process.platform !== 'darwin' && process.platform !== 'win32') return;
+      if (process.env.NXRPC_SMOKE === '1') return;
+      try {
+        if (app.getLoginItemSettings().openAtLogin !== enabled) {
+          app.setLoginItemSettings({ openAtLogin: enabled });
+        }
+      } catch {
+        // Ignore login item registration errors when unpackaged/unsigned in local dev.
+      }
+    },
     createWindow: (options: HostWindowOptions): HostWindow => {
       const win = new BrowserWindow({
         width: options.width,
@@ -105,6 +130,11 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         if (allowedDevOrigin && targetUrl.startsWith(allowedDevOrigin)) return;
         if (!config.devServerUrl && targetUrl.startsWith('file://')) return;
         event.preventDefault();
+      });
+      config.smokeObserver?.onWindowCreated({
+        kind: options.kind,
+        webPreferences: options.webPreferences,
+        win,
       });
 
       return {
@@ -188,6 +218,7 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         isTemplateImage: () => img.isTemplateImage(),
       };
       nativeImages.set(wrapped, img);
+      imageRepresentations.set(wrapped, representations);
       return wrapped;
     },
     createTray: (image: HostImage, tooltip: string): HostTray => {
@@ -197,6 +228,10 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       }
       const tray = new Tray(native);
       tray.setToolTip(tooltip);
+      config.smokeObserver?.onTrayCreated({
+        isTemplateImage: image.isTemplateImage(),
+        representations: imageRepresentations.get(image) ?? [],
+      });
       return {
         onClick: (listener) => {
           tray.on('click', () => listener());

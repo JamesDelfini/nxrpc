@@ -30,19 +30,24 @@ const ACTIVITY_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: s
   { key: 'showConsoleBadge', label: 'Console Generation Badge' },
 ];
 
+const SYSTEM_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: string }> = [
+  { key: 'showInDock', label: 'Show in Dock' },
+  { key: 'launchAtLogin', label: 'Launch at Login' },
+];
+
 interface ActivityToggleListProps {
   settings: ActivityToggleSettings;
-  includeShowInDock?: boolean;
+  includeSystemToggles?: boolean;
   onUpdateSettings: (patch: Partial<ActivityToggleSettings>) => void;
 }
 
 export function ActivityToggleList({
   settings,
-  includeShowInDock = false,
+  includeSystemToggles = false,
   onUpdateSettings,
 }: ActivityToggleListProps) {
-  const items = includeShowInDock
-    ? [...ACTIVITY_TOGGLE_ITEMS, { key: 'showInDock' as const, label: 'Show in Dock' }]
+  const items = includeSystemToggles
+    ? [...ACTIVITY_TOGGLE_ITEMS, ...SYSTEM_TOGGLE_ITEMS]
     : ACTIVITY_TOGGLE_ITEMS;
 
   return (

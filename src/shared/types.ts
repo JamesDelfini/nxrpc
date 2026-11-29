@@ -59,6 +59,7 @@ export interface ActivityToggleSettings {
   showSysDescription: boolean;
   showConsoleBadge: boolean;
   showInDock: boolean;
+  launchAtLogin: boolean;
 }
 
 export interface PresencePreviewState {

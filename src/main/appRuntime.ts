@@ -62,14 +62,24 @@ export async function createAppRuntime(
   const lastNonIdleTemplate: SanitizedBasePresence =
     parsed.base.gameName !== null ? { ...parsed.base } : createDefaultBasePresence(nowMs);
 
+  const dataDir = options.vaultDir ?? host.getUserDataPath();
+  const fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const discordTransport = options.discordTransport ?? createNoopDiscordTransport();
+  const randomFn = options.random ?? (() => Math.random());
+  const settingsStore = new SettingsStore(dataDir);
+  const playSessionStore = new PlaySessionStore(dataDir);
+  const persistedConfig = await settingsStore.load();
+
   let settings: ActivityToggleSettings = {
     publishRpc: !parsed.initialPaused,
-    showSysDescription: true,
-    showConsoleBadge: true,
-    showInDock: false,
+    showSysDescription: persistedConfig.showSysDescription ?? true,
+    showConsoleBadge: persistedConfig.showConsoleBadge ?? true,
+    showInDock: persistedConfig.showInDock ?? false,
+    launchAtLogin: persistedConfig.launchAtLogin ?? false,
   };
 
   host.setDockVisible(settings.showInDock);
+  host.setLaunchAtLogin(settings.launchAtLogin);
 
   const webPreferences = {
     preload: options.preloadPath,
@@ -117,13 +127,6 @@ export async function createAppRuntime(
     return nextState;
   };
 
-  const dataDir = options.vaultDir ?? host.getUserDataPath();
-  const fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  const discordTransport = options.discordTransport ?? createNoopDiscordTransport();
-  const randomFn = options.random ?? (() => Math.random());
-  const settingsStore = new SettingsStore(dataDir);
-  const playSessionStore = new PlaySessionStore(dataDir);
-
   let pollingController!: PollingController;
 
   const authController = createAuthController({
@@ -159,7 +162,6 @@ export async function createAppRuntime(
   });
 
   await authController.init();
-  const persistedConfig = await settingsStore.load();
   await pollingController.init(persistedConfig);
 
   getState = (): AppShellState => {
@@ -229,9 +231,18 @@ export async function createAppRuntime(
 
   const updateSettings = async (patch: Partial<ActivityToggleSettings>): Promise<AppShellState> => {
     const prevShowInDock = settings.showInDock;
+    const prevLaunchAtLogin = settings.launchAtLogin;
+    const prevShowSysDescription = settings.showSysDescription;
+    const prevShowConsoleBadge = settings.showConsoleBadge;
     const prevPublishRpc = settings.publishRpc;
     const nextSettings = { ...settings };
-    for (const key of ['publishRpc', 'showSysDescription', 'showConsoleBadge', 'showInDock'] as const) {
+    for (const key of [
+      'publishRpc',
+      'showSysDescription',
+      'showConsoleBadge',
+      'showInDock',
+      'launchAtLogin',
+    ] as const) {
       if (typeof patch[key] === 'boolean') {
         nextSettings[key] = patch[key];
       }
@@ -239,6 +250,22 @@ export async function createAppRuntime(
     settings = nextSettings;
     if (settings.showInDock !== prevShowInDock) {
       host.setDockVisible(settings.showInDock);
+    }
+    if (settings.launchAtLogin !== prevLaunchAtLogin) {
+      host.setLaunchAtLogin(settings.launchAtLogin);
+    }
+    if (
+      settings.showInDock !== prevShowInDock ||
+      settings.launchAtLogin !== prevLaunchAtLogin ||
+      settings.showSysDescription !== prevShowSysDescription ||
+      settings.showConsoleBadge !== prevShowConsoleBadge
+    ) {
+      await settingsStore.update({
+        showInDock: settings.showInDock,
+        launchAtLogin: settings.launchAtLogin,
+        showSysDescription: settings.showSysDescription,
+        showConsoleBadge: settings.showConsoleBadge,
+      });
     }
     const pausedJustNow = prevPublishRpc && !settings.publishRpc;
     if (pollingController.getSnapshot().target.selectedNsaId || pausedJustNow) {
@@ -352,6 +379,18 @@ export async function createAppRuntime(
   tray.onRightClick(() => {
     tray.popUpContextMenu([
       { label: 'Open Full Window', accelerator: 'CmdOrCtrl+O', click: openFullWindow },
+      {
+        label: settings.publishRpc ? 'Pause RPC' : 'Resume RPC',
+        click: () => {
+          void updateSettings({ publishRpc: !settings.publishRpc });
+        },
+      },
+      {
+        label: 'Poll Now',
+        click: () => {
+          void pollingController.pollNow();
+        },
+      },
       { type: 'separator' },
       { label: 'Quit', click: quit },
     ]);
