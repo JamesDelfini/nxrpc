@@ -167,24 +167,24 @@ export class NxapiAuthClient {
 
     const targetUrl = new URL(normalizedBase);
     const headers = { Accept: 'application/json', 'User-Agent': NXRPC_USER_AGENT };
-    const scopedUrl = buildWellKnownUrl(targetUrl, 'oauth-protected-resource');
+    const rootUrl = `${targetUrl.origin}/.well-known/oauth-protected-resource`;
     let resourceRes = await fetchJsonWithTimeout(
       this.fetchFn,
-      scopedUrl,
+      rootUrl,
       { method: 'GET', headers },
       'nxapi-znca-api OAuth protected-resource discovery',
     );
 
     if (resourceRes.status === 404 && targetUrl.pathname !== '/' && targetUrl.pathname !== '') {
-      const rootUrl = `${targetUrl.origin}/.well-known/oauth-protected-resource`;
-      const rootRes = await fetchJsonWithTimeout(
+      const scopedUrl = buildWellKnownUrl(targetUrl, 'oauth-protected-resource');
+      const scopedRes = await fetchJsonWithTimeout(
         this.fetchFn,
-        rootUrl,
+        scopedUrl,
         { method: 'GET', headers },
         'nxapi-znca-api OAuth protected-resource discovery',
       );
-      if (rootRes.status !== 404) {
-        resourceRes = rootRes;
+      if (scopedRes.status !== 404) {
+        resourceRes = scopedRes;
       }
     }
 

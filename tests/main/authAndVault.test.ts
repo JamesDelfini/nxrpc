@@ -696,14 +696,17 @@ describe('Coral v4, nxapi-auth, and pre-sign-in consent regressions', () => {
           { status: 200 },
         );
       }
-      if (url === 'https://nxapi-znca-api.fancy.org.uk/.well-known/oauth-protected-resource/api/znca') {
+      if (url === 'https://nxapi-znca-api.fancy.org.uk/.well-known/oauth-protected-resource') {
         return new Response(
           JSON.stringify({
-            resource: 'https://nxapi-znca-api.fancy.org.uk/api/znca',
+            resource: 'https://nxapi-znca-api.fancy.org.uk',
             authorization_servers: ['https://nxapi-auth.fancy.org.uk'],
           }),
           { status: 200 },
         );
+      }
+      if (url === 'https://nxapi-znca-api.fancy.org.uk/.well-known/oauth-protected-resource/api/znca') {
+        return new Response('Service Unavailable', { status: 503 });
       }
       if (url === 'https://nxapi-auth.fancy.org.uk/.well-known/oauth-authorization-server') {
         return new Response(
