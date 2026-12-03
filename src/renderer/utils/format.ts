@@ -1,4 +1,5 @@
 import type { PresencePreviewState, SanitizedFriendEntry } from '../../shared/types';
+import { getActivePresenceGame } from '../../shared/presence';
 
 /** Formats a sanitized Presence Snapshot summary without exposing playtime metadata. */
 export function formatSanitizedPresence(
@@ -7,8 +8,9 @@ export function formatSanitizedPresence(
 ): string {
   const { includeGameName = true } = options;
   const { state, game, platform } = entry.presence;
-  if (state === 'PLAYING' && game) {
-    const base = includeGameName ? `Playing ${game.name}` : 'Playing';
+  const activeGame = getActivePresenceGame(state, game);
+  if (activeGame) {
+    const base = includeGameName ? `Playing ${activeGame.name}` : 'Playing';
     return platform ? `${base} · ${platform}` : base;
   }
   switch (state) {

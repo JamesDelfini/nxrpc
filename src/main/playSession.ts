@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ConsolePlatform, SanitizedFriendEntry, SanitizedFriendGame } from '../shared/types';
+import { getActivePresenceGame } from '../shared/presence';
 import { writeFileAtomicSync } from './atomicFile';
 import { createIdleBasePresence, type SanitizedBasePresence } from './previewState';
 import { DEFAULT_GRACE_PERIOD_SEC } from './settingsStore';
@@ -249,7 +250,7 @@ export function evaluateTargetPresence(
     };
   }
 
-  const game = target.presence.state === 'PLAYING' ? target.presence.game : null;
+  const game = getActivePresenceGame(target.presence.state, target.presence.game);
   if (!game) {
     if (
       currentPlaySession !== null &&

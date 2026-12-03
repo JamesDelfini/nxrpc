@@ -5,6 +5,7 @@ import type {
   PollingState,
   TargetProfileState,
 } from '../shared/types';
+import { getActivePresenceGame } from '../shared/presence';
 import type { AuthController } from './authController';
 import type { DiscordController, DiscordPublishContext } from './discordController';
 import type { ElectronHost } from './electronHost';
@@ -162,7 +163,10 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
   };
 
   const computeAdaptiveIntervalMs = (): number => {
-    if (activePlaySession !== null || targetState.snapshot?.state === 'PLAYING') {
+    const hasActiveGame =
+      targetState.snapshot !== null &&
+      getActivePresenceGame(targetState.snapshot.state, targetState.snapshot.game) !== null;
+    if (activePlaySession !== null || hasActiveGame) {
       return ACTIVE_POLL_INTERVAL_MS;
     }
     return IDLE_POLL_INTERVAL_MS;

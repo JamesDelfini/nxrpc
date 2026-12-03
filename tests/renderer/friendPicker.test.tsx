@@ -316,4 +316,51 @@ describe('Friend Picker & Target Profile UI via window.nxrpc seam', () => {
     });
     expect(screen.getByRole('button', { name: /Target Profile not found/i })).toBeInTheDocument();
   });
+
+  it('displays active single-player games when Coral presence state is ONLINE with a game object, while keeping ONLINE without a game as Online', async () => {
+    installNxrpcBridge(
+      makeFriendPickerShellState({
+        friends: {
+          status: 'loaded',
+          items: [
+            {
+              nsaId: 'nsa-mmx',
+              name: 'SinglePlayerUser',
+              imageUri: null,
+              presence: {
+                state: 'ONLINE',
+                updatedAt: 1700000000,
+                logoutAt: 0,
+                platform: 'Switch',
+                game: {
+                  name: 'Mega Man X Legacy Collection',
+                  imageUri: null,
+                  shopUri: null,
+                  sysDescription: null,
+                },
+              },
+            },
+            {
+              nsaId: 'nsa-home',
+              name: 'HomeMenuUser',
+              imageUri: null,
+              presence: {
+                state: 'ONLINE',
+                updatedAt: 1700000000,
+                logoutAt: 0,
+                platform: 'Switch 2',
+                game: null,
+              },
+            },
+          ],
+          lastFetchedAtMs: Date.now(),
+          errorMessage: null,
+        },
+      }),
+    );
+
+    render(<App view="full" />);
+    expect(await screen.findByText('Playing Mega Man X Legacy Collection · Switch')).toBeInTheDocument();
+    expect(screen.getByText('Online · Switch 2')).toBeInTheDocument();
+  });
 });

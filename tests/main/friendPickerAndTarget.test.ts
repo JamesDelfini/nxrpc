@@ -676,4 +676,90 @@ describe('Coral v4 /v4/Friend/List & numeric PresencePlatform regressions', () =
     expect(JSON.stringify(state)).not.toContain('totalPlayTime');
     expect(JSON.stringify(state)).not.toContain('firstPlayedAt');
   });
+
+  it('treats Coral ONLINE state with a populated game object (single-player titles) as an active Play Session with 30s polling and Discord Rich Presence, while ONLINE without a game stays idle', async () => {
+    let targetPresence: Record<string, unknown> = {
+      state: 'ONLINE',
+      updatedAt: 1700000000,
+      logoutAt: 0,
+      platform: 1,
+      game: {
+        name: 'Mega Man X Legacy Collection',
+        imageUri: 'https://img-eshop.cdn.nintendo.net/i/mmxlc.jpg',
+        shopUri: 'https://ec.nintendo.com/title_detail/mmxlc',
+        sysDescription: '',
+        totalPlayTime: 120,
+        firstPlayedAt: 1600000000,
+      },
+    };
+
+    const mockFetch = createAuthenticatedMockFetch({
+      getFriendsResponse: () =>
+        encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-singleplayer',
+                name: 'Main Switch',
+                imageUri: null,
+                presence: targetPresence,
+              },
+            ],
+          },
+        }),
+    });
+
+    let nowMs = 1_700_000_000_000;
+    const harness = createRuntimeTestHarness({
+      fetchImpl: mockFetch,
+      discordConnected: true,
+      now: () => nowMs,
+    });
+    tempDirs.push(harness.dataDir);
+
+    const runtime = (await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: mockFetch,
+      discordTransport: harness.discordTransport,
+    }))!;
+
+    await acceptZncaOnboarding(harness);
+    await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    const st = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
+    await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      `npf71b963c1b7b6d119://auth#session_token_code=code-sp&state=${encodeURIComponent(st)}`,
+    );
+
+    const selected = await harness.invoke(IPC_CHANNELS.SELECT_TARGET_PROFILE, 'nsa-singleplayer');
+    expect(selected.preview.mode).toBe('live');
+    expect(selected.preview.gameName).toBe('Mega Man X Legacy Collection');
+    expect(selected.preview.platform).toBe('Switch');
+    expect(selected.preview.startedAtEpochMs).toBe(nowMs);
+    expect(selected.polling.intervalSec).toBe(30);
+    expect(harness.discordEvents).toEqual([
+      {
+        type: 'set',
+        activity: {
+          details: 'Mega Man X Legacy Collection',
+          largeImageKey: 'https://img-eshop.cdn.nintendo.net/i/mmxlc.jpg',
+          largeImageText: 'Mega Man X Legacy Collection',
+          smallImageKey: 'badge_switch',
+          smallImageText: 'Nintendo Switch',
+          startTimestampSec: Math.floor(nowMs / 1000),
+        },
+      },
+    ]);
+
+    // Leaving the game (INACTIVE or ONLINE with empty game {}) enters Grace Period cleanly
+    nowMs += 30_000;
+    targetPresence = { state: 'INACTIVE', updatedAt: 1700000030, logoutAt: 0, platform: 1, game: {} };
+    const graced = await harness.invoke(IPC_CHANNELS.POLL_NOW);
+    expect(graced.preview.mode).toBe('grace');
+    expect(graced.preview.gameName).toBe('Mega Man X Legacy Collection');
+
+    runtime.quit();
+  });
 });
