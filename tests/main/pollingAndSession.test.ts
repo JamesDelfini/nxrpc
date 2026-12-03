@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import { createRuntimeTestHarness, seedAuthenticatedVault } from './helpers/runtimeHarness';
+import { createRuntimeTestHarness, encodeCoralTestBinary, handleZncaV4TestRequest, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
 const tempDirs: string[] = [];
 const activeRuntimes: AppRuntime[] = [];
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Main seam)', () => {
-  it('polls /v3/Friend/List every 30s when PLAYING, slows to 60s when ONLINE/INACTIVE/OFFLINE, and resets poll schedule on manual Poll Now', async () => {
+  it('polls /v4/Friend/List every 30s when PLAYING, slows to 60s when ONLINE/INACTIVE/OFFLINE, and resets poll schedule on manual Poll Now', async () => {
     vi.useFakeTimers();
     const t0 = 1_700_000_000_000;
     vi.setSystemTime(t0);
@@ -33,26 +33,25 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       game: {},
     };
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
         friendPollCount += 1;
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-target',
-                  name: 'Alex Switch',
-                  imageUri: 'https://cdn.example.com/alex.png',
-                  presence: currentPresence,
-                },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: 'https://cdn.example.com/alex.png',
+                presence: currentPresence,
+              },
+            ],
+          },
+        });
       }
       return new Response('{}', { status: 404 });
     });
@@ -154,9 +153,11 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
         { status: 200 },
       );
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
         friendPollCount += 1;
         return nextResponse();
       }
@@ -310,7 +311,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     let tokenRejection: 'none' | 'invalid_grant' = 'none';
     let coralVersion = 1;
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url === 'https://accounts.nintendo.com/connect/1.0.0/api/token') {
         if (tokenRejection === 'invalid_grant') {
@@ -324,62 +325,44 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
           { status: 200 },
         );
       }
-      if (url === 'https://api.imink.app/config') {
-        return new Response(JSON.stringify({ nso_version: '2.10.1' }), { status: 200 });
-      }
-      if (url === 'https://api.imink.app/f') {
+      if (url === 'https://nxapi-znca-api.fancy.org.uk/api/znca/f') {
         if (fProviderOutage) {
           return new Response(JSON.stringify({ error: 'upstream down' }), { status: 503 });
         }
-        return new Response(JSON.stringify({ f: 'f-ok', timestamp: Date.now(), request_id: 'req-ok' }), {
-          status: 200,
-        });
       }
-      if (url === 'https://nxapi-znca-api.fancy.org.uk/api/znca/f') {
-        if (fProviderOutage) {
-          throw new TypeError('Network unreachable');
-        }
-        return new Response(JSON.stringify({ f: 'f-fb', timestamp: Date.now(), request_id: 'req-fb' }), {
-          status: 200,
-        });
-      }
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Account/Login') {
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Account/Login' || url === 'https://api-lp1.znc.srv.nintendo.net/v4/Account/GetToken') {
         coralVersion += 1;
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: { webApiServerCredential: { accessToken: `coral-v${coralVersion}`, expiresIn: 60 } },
-          }),
-          { status: 200 },
-        );
+        return encodeCoralTestBinary({
+          status: 0,
+          result: { webApiServerCredential: { accessToken: `coral-v${coralVersion}`, expiresIn: 60 } },
+        });
       }
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
         friendPollCount += 1;
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-target',
-                  name: 'Alex Switch',
-                  imageUri: null,
-                  presence: {
-                    state: 'PLAYING',
-                    updatedAt: 1700000000,
-                    logoutAt: 0,
-                    platform: 'Switch 2',
-                    game: {
-                      name: 'Mario Kart World',
-                      shopUri: 'https://ec.nintendo.com/title_detail/mkw',
-                    },
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: null,
+                presence: {
+                  state: 'PLAYING',
+                  updatedAt: 1700000000,
+                  logoutAt: 0,
+                  platform: 'Switch 2',
+                  game: {
+                    name: 'Mario Kart World',
+                    shopUri: 'https://ec.nintendo.com/title_detail/mkw',
                   },
                 },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+              },
+            ],
+          },
+        });
       }
       return new Response('{}', { status: 404 });
     });
@@ -459,26 +442,25 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       },
     };
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
         friendPollCount += 1;
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-target',
-                  name: 'Alex Switch',
-                  imageUri: null,
-                  presence: currentPresence,
-                },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: null,
+                presence: currentPresence,
+              },
+            ],
+          },
+        });
       }
       return new Response('{}', { status: 404 });
     });
@@ -628,9 +610,11 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       },
     };
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
         const friends = includeTarget
           ? [
               {
@@ -648,7 +632,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
                 presence: { state: 'ONLINE', updatedAt: 1700000000, logoutAt: 0, platform: 'Switch', game: {} },
               },
             ];
-        return new Response(JSON.stringify({ status: 0, result: { friends } }), { status: 200 });
+        return encodeCoralTestBinary({ status: 0, result: { friends } });
       }
       return new Response('{}', { status: 404 });
     });
@@ -723,7 +707,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(runtime3.getState().preview.mode).toBe('live');
     expect(runtime3.getState().preview.startedAtEpochMs).toBe(tRestartExpired);
 
-    // Target Profile disappears from /v3/Friend/List -> ends Play Session, deletes disk file, clears Discord, flags notFoundOnFriendList
+    // Target Profile disappears from /v4/Friend/List -> ends Play Session, deletes disk file, clears Discord, flags notFoundOnFriendList
     includeTarget = false;
     const missingState = await harness.invoke(IPC_CHANNELS.POLL_NOW);
     expect(missingState.target.notFoundOnFriendList).toBe(true);
@@ -752,25 +736,24 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
       },
     };
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-target',
-                  name: 'Alex Switch',
-                  imageUri: null,
-                  presence: currentPresence,
-                },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: null,
+                presence: currentPresence,
+              },
+            ],
+          },
+        });
       }
       return new Response('{}', { status: 404 });
     });
@@ -840,7 +823,7 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     expect(runtime3.getState().preview.startedAtEpochMs).toBe(lastSeen + 65_000);
   });
 
-  it('pauses polling without backoff when /v3/Friend/List returns HTTP 200 with non-zero Coral status other than 9404 (9403/9599), preserves session_token, and resumes on recovery', async () => {
+  it('pauses polling without backoff when /v4/Friend/List returns HTTP 200 with non-zero Coral status other than 9404 (9403/9599), preserves session_token, and resumes on recovery', async () => {
     vi.useFakeTimers();
     const t0 = 1_700_000_000_000;
     vi.setSystemTime(t0);
@@ -848,36 +831,31 @@ describe('Ticket 04: Adaptive polling, backoff, Play Session & Grace Period (Mai
     let friendPollCount = 0;
     let mode: 'ok' | 'coral_9403' | 'coral_9599' = 'ok';
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
         friendPollCount += 1;
         if (mode === 'coral_9403') {
-          return new Response(JSON.stringify({ status: 9403, errorMessage: 'Invalid version' }), {
-            status: 200,
-          });
+          return encodeCoralTestBinary({ status: 9403, errorMessage: 'Invalid version' });
         }
         if (mode === 'coral_9599') {
-          return new Response(JSON.stringify({ status: 9599, errorMessage: 'Attestation mismatch' }), {
-            status: 200,
-          });
+          return encodeCoralTestBinary({ status: 9599, errorMessage: 'Attestation mismatch' });
         }
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-target',
-                  name: 'Alex Switch',
-                  imageUri: null,
-                  presence: { state: 'ONLINE', updatedAt: 1700000000, logoutAt: 0, platform: 'Switch 2', game: {} },
-                },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: null,
+                presence: { state: 'ONLINE', updatedAt: 1700000000, logoutAt: 0, platform: 'Switch 2', game: {} },
+              },
+            ],
+          },
+        });
       }
       return new Response('{}', { status: 404 });
     });

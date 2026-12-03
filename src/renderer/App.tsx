@@ -85,6 +85,12 @@ export function App({ view }: AppProps) {
       onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(applyResolvedState)}
       onSignOut={() => void window.nxrpc.signOut().then(applyResolvedState)}
       onSetFProviderUrl={(url) => void window.nxrpc.setFProviderUrl(url).then(applyResolvedState)}
+      onSetNxapiAuthClientId={(clientId) =>
+        void window.nxrpc.setNxapiAuthClientId(clientId).then(applyResolvedState)
+      }
+      onSetZncaConsentAccepted={(accepted) =>
+        void window.nxrpc.setZncaConsentAccepted(accepted).then(applyResolvedState)
+      }
       onSetDiscordClientId={(clientId) =>
         void window.nxrpc.setDiscordClientId(clientId).then(applyResolvedState)
       }

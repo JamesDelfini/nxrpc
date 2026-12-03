@@ -90,7 +90,7 @@ export type AuthSessionStatus =
   | 'transient_error'
   | 'vault_unavailable';
 
-export type FProviderKind = 'imink' | 'nxapi-znca-api' | 'custom';
+export type FProviderKind = 'nxapi-znca-api' | 'custom';
 
 export interface WatcherAccountSummary {
   country: string;
@@ -128,6 +128,8 @@ export interface AppShellState {
   polling: PollingState;
   gracePeriodSec: number;
   fProviderCustomUrl: string | null;
+  nxapiAuthClientId: string | null;
+  zncaConsentAccepted: boolean;
   discordClientId: string | null;
   popoverVisible: boolean;
   fullWindowVisible: boolean;

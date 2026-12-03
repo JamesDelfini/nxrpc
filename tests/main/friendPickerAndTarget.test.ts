@@ -3,7 +3,12 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime } from '../../src/main/appRuntime';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import { createRuntimeTestHarness } from './helpers/runtimeHarness';
+import {
+  acceptZncaOnboarding,
+  createRuntimeTestHarness,
+  encodeCoralTestBinary,
+  handleZncaV4TestRequest,
+} from './helpers/runtimeHarness';
 
 const tempDirs: string[] = [];
 
@@ -11,7 +16,7 @@ function createAuthenticatedMockFetch(options: {
   getFriendsResponse: () => Response | Promise<Response>;
   onCoralLogin?: () => string;
 }): typeof globalThis.fetch {
-  return vi.fn(async (input) => {
+  return vi.fn(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     if (url.endsWith('/api/session_token')) {
       return new Response(JSON.stringify({ session_token: 'sess-t3' }), { status: 200 });
@@ -21,29 +26,26 @@ function createAuthenticatedMockFetch(options: {
     }
     if (url.endsWith('/users/me')) {
       return new Response(
-        JSON.stringify({ country: 'US', birthday: '1995-03-01', language: 'en-US', nickname: 'WatcherT3' }),
-        { status: 200 },
-      );
-    }
-    if (url === 'https://api.imink.app/config') {
-      return new Response(JSON.stringify({ nso_version: '2.10.1' }), { status: 200 });
-    }
-    if (url === 'https://api.imink.app/f') {
-      return new Response(JSON.stringify({ f: 'f-t3', timestamp: 1700000001000, request_id: 'req-t3' }), {
-        status: 200,
-      });
-    }
-    if (url.endsWith('/v3/Account/Login')) {
-      const token = options.onCoralLogin?.() ?? 'coral-token-t3';
-      return new Response(
         JSON.stringify({
-          status: 0,
-          result: { webApiServerCredential: { accessToken: token, expiresIn: 7200 } },
+          id: '0011223344556677',
+          country: 'US',
+          birthday: '1995-03-01',
+          language: 'en-US',
+          nickname: 'WatcherT3',
         }),
         { status: 200 },
       );
     }
-    if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+    const zncaRes = handleZncaV4TestRequest(url, init);
+    if (zncaRes) return zncaRes;
+    if (url.endsWith('/v4/Account/Login') || url.endsWith('/v4/Account/GetToken')) {
+      const token = options.onCoralLogin?.() ?? 'coral-token-t3';
+      return encodeCoralTestBinary({
+        status: 0,
+        result: { webApiServerCredential: { accessToken: token, expiresIn: 7200 } },
+      });
+    }
+    if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
       return options.getFriendsResponse();
     }
     return new Response('{}', { status: 404 });
@@ -57,61 +59,60 @@ afterEach(() => {
 });
 
 describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam)', () => {
-  it('fetches /v3/Friend/List after Watcher Account login and strips totalPlayTime and firstPlayedAt before IPC or disk', async () => {
-    let friendListRequest: { url: string; headers: Record<string, string>; body: string | null } | null = null;
+  it('fetches /v4/Friend/List after Watcher Account login and strips totalPlayTime and firstPlayedAt before IPC or disk', async () => {
+    let friendListRequest: { url: string; headers: Record<string, string>; bodyText: string | null } | null =
+      null;
 
     const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
+        const rawBody = init?.body;
         friendListRequest = {
           url,
           headers: Object.fromEntries(new Headers(init?.headers).entries()),
-          body: typeof init?.body === 'string' ? init.body : null,
+          bodyText: rawBody instanceof Uint8Array ? Buffer.from(rawBody).toString('utf8') : null,
         };
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-alex-01',
-                  name: 'Alex Switch',
-                  imageUri: 'https://cdn.example.com/avatars/alex.png',
-                  isFavoriteFriend: true,
-                  presence: {
-                    state: 'PLAYING',
-                    updatedAt: 1700000000,
-                    logoutAt: 0,
-                    platform: 'Switch 2',
-                    totalPlayTime: 77777,
-                    game: {
-                      name: 'Mario Kart World',
-                      imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
-                      shopUri: 'https://ec.nintendo.com/title_detail/mkw',
-                      sysDescription: 'Online Knockout Tour · 24 Players',
-                      totalPlayTime: 91234,
-                      firstPlayedAt: 1612345678,
-                    },
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-alex-01',
+                name: 'Alex Switch',
+                imageUri: 'https://cdn.example.com/avatars/alex.png',
+                isFavoriteFriend: true,
+                presence: {
+                  state: 'PLAYING',
+                  updatedAt: 1700000000,
+                  logoutAt: 0,
+                  platform: 'Switch 2',
+                  totalPlayTime: 77777,
+                  game: {
+                    name: 'Mario Kart World',
+                    imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+                    shopUri: 'https://ec.nintendo.com/title_detail/mkw',
+                    sysDescription: 'Online Knockout Tour · 24 Players',
+                    totalPlayTime: 91234,
+                    firstPlayedAt: 1612345678,
                   },
                 },
-                {
-                  nsaId: 'nsa-sam-02',
-                  name: 'Sam Handheld',
-                  imageUri: 'https://cdn.example.com/avatars/sam.png',
-                  presence: {
-                    state: 'ONLINE',
-                    updatedAt: 1699999500,
-                    logoutAt: 0,
-                    platform: 'Switch',
-                    game: {},
-                    firstPlayedAt: 1599999999,
-                  },
+              },
+              {
+                nsaId: 'nsa-sam-02',
+                name: 'Sam Handheld',
+                imageUri: 'https://cdn.example.com/avatars/sam.png',
+                presence: {
+                  state: 'ONLINE',
+                  updatedAt: 1699999500,
+                  logoutAt: 0,
+                  platform: 'Switch',
+                  game: {},
+                  firstPlayedAt: 1599999999,
                 },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+              },
+            ],
+          },
+        });
       }
       return createAuthenticatedMockFetch({
         getFriendsResponse: () => new Response('{}', { status: 500 }),
@@ -128,6 +129,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
       discordTransport: harness.discordTransport,
     });
 
+    await acceptZncaOnboarding(harness);
     await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
     const stateNonce = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     const authedState = await harness.invoke(
@@ -136,14 +138,15 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
     );
 
     expect(friendListRequest).toEqual({
-      url: 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List',
+      url: 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List',
       headers: expect.objectContaining({
         authorization: 'Bearer coral-token-t3',
         'x-platform': 'Android',
-        'x-productversion': '2.10.1',
-        'content-type': 'application/json; charset=utf-8',
+        'x-productversion': '3.6.0',
+        'content-type': 'application/octet-stream',
+        accept: 'application/octet-stream,application/json',
       }),
-      body: '{}',
+      bodyText: '{"parameter":{}}',
     });
 
     expect(authedState.friends.status).toBe('loaded');
@@ -204,12 +207,12 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
 
     const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
         const authHeader = new Headers(init?.headers).get('authorization') ?? '';
         friendListAuthHeaders.push(authHeader);
 
         if (phase === 'empty') {
-          return new Response(JSON.stringify({ status: 0, result: { friends: [] } }), { status: 200 });
+          return encodeCoralTestBinary({ status: 0, result: { friends: [] } });
         }
         if (phase === 'error') {
           return new Response(JSON.stringify({ error: 'temporary outage' }), { status: 500 });
@@ -218,32 +221,29 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
           phase = 'populated';
           return new Response(JSON.stringify({ status: 9404, errorMessage: 'expired' }), { status: 401 });
         }
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-new-01',
-                  name: 'New Profile',
-                  imageUri: null,
-                  presence: {
-                    state: 'INACTIVE',
-                    updatedAt: 1700000100,
-                    logoutAt: 0,
-                    platform: 'Switch',
-                    game: {
-                      name: 'Splatoon 3',
-                      totalPlayTime: 555,
-                      firstPlayedAt: 1650000000,
-                    },
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-new-01',
+                name: 'New Profile',
+                imageUri: null,
+                presence: {
+                  state: 'INACTIVE',
+                  updatedAt: 1700000100,
+                  logoutAt: 0,
+                  platform: 'Switch',
+                  game: {
+                    name: 'Splatoon 3',
+                    totalPlayTime: 555,
+                    firstPlayedAt: 1650000000,
                   },
                 },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+              },
+            ],
+          },
+        });
       }
       return createAuthenticatedMockFetch({
         onCoralLogin: () => `coral-v${coralVersion++}`,
@@ -261,6 +261,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
       discordTransport: harness.discordTransport,
     });
 
+    await acceptZncaOnboarding(harness);
     await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
     const stateNonce = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     const afterLogin = await harness.invoke(
@@ -279,7 +280,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
     expect(errored.friends.status).toBe('error');
     expect(errored.friends.errorMessage).toMatch(/500|failed/i);
 
-    // 401 / Coral 9404 refreshes Coral Auth Session and retries /v3/Friend/List once seamlessly
+    // 401 / Coral 9404 refreshes Coral Auth Session and retries /v4/Friend/List once seamlessly
     phase = 'expired_once';
     const refreshed = await harness.invoke(IPC_CHANNELS.REFRESH_FRIEND_LIST);
     expect(refreshed.auth.status).toBe('authenticated');
@@ -321,8 +322,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
     ];
 
     const mockFetch = createAuthenticatedMockFetch({
-      getFriendsResponse: () =>
-        new Response(JSON.stringify({ status: 0, result: { friends: friendsPayload } }), { status: 200 }),
+      getFriendsResponse: () => encodeCoralTestBinary({ status: 0, result: { friends: friendsPayload } }),
     });
 
     let nowMs = 1_700_000_000_000;
@@ -340,6 +340,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
       discordTransport: harness.discordTransport,
     });
 
+    await acceptZncaOnboarding(harness);
     await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
     const st = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     await harness.invoke(
@@ -386,10 +387,12 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
       },
     ]);
 
-    // Verify ONLY nsaId is persisted on disk (no profile names, avatars, games, or playtime metadata)
+    // Verify ONLY nsaId and non-secret setup config are persisted on disk (no profile names, avatars, games, or playtime metadata)
     const settingsRaw = fs.readFileSync(path.join(harness.dataDir, 'settings.json'), 'utf8');
     expect(JSON.parse(settingsRaw)).toEqual({
       fProviderCustomUrl: null,
+      nxapiAuthClientId: 'test-nxapi-client',
+      zncaConsentAccepted: true,
       targetNsaId: 'nsa-target-1',
     });
     expect(settingsRaw).not.toContain('Alex Switch');
@@ -415,7 +418,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
     expect(restartedState.preview.targetName).toBe('Alex Switch');
     expect(restartedState.preview.gameName).toBe('Mario Kart World');
 
-    // Target Profile unfriended / missing from /v3/Friend/List clears Discord activity & resets Play Session
+    // Target Profile unfriended / missing from /v4/Friend/List clears Discord activity & resets Play Session
     friendsPayload = [friendsPayload[1]!];
     const missing = await harness.invoke(IPC_CHANNELS.REFRESH_FRIEND_LIST);
     expect(missing.target.selectedNsaId).toBe('nsa-target-1');
@@ -482,8 +485,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
     ];
 
     const mockFetch = createAuthenticatedMockFetch({
-      getFriendsResponse: () =>
-        new Response(JSON.stringify({ status: 0, result: { friends: friendsPayload } }), { status: 200 }),
+      getFriendsResponse: () => encodeCoralTestBinary({ status: 0, result: { friends: friendsPayload } }),
     });
 
     const t0 = 1_700_000_000_000;
@@ -506,6 +508,7 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
       discordTransport: harness.discordTransport,
     });
 
+    await acceptZncaOnboarding(harness);
     await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
     const st = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     await harness.invoke(
@@ -558,5 +561,119 @@ describe('Ticket 03: Sanitized Friend Picker & Target Profile binding (Main seam
 
     const persisted = JSON.parse(fs.readFileSync(path.join(harness.dataDir, 'settings.json'), 'utf8'));
     expect(persisted.targetNsaId).toBe('nsa-profile-c');
+  });
+});
+
+describe('Coral v4 /v4/Friend/List & numeric PresencePlatform regressions', () => {
+  it('encrypts /v4/Friend/List via /api/znca/encrypt-request (base64url), decrypts binary response via /decrypt-response, maps numeric platform 1/2, and strips playtime metadata', async () => {
+    const encReq = Buffer.from('v4-friend-req');
+    const encRes = Buffer.from('v4-friend-res');
+
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = Object.fromEntries(new Headers(init?.headers).entries());
+      const bodyText = typeof init?.body === 'string' ? init.body : null;
+
+      if (url.endsWith('/.well-known/oauth-protected-resource/api/znca')) {
+        return new Response('{}', { status: 404 });
+      }
+      if (url.endsWith('/api/znca/encrypt-request')) {
+        expect(JSON.parse(bodyText!)).toEqual({
+          url: 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List',
+          token: 'coral-v4-seeded',
+          data: '{"parameter":{}}',
+        });
+        return new Response(JSON.stringify({ data: encReq.toString('base64url') }), { status: 200 });
+      }
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
+        expect(headers.authorization).toBe('Bearer coral-v4-seeded');
+        expect(headers['content-type']).toBe('application/octet-stream');
+        expect(Buffer.from(init?.body as Uint8Array)).toEqual(encReq);
+        return new Response(encRes, { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith('/api/znca/decrypt-response')) {
+        expect(JSON.parse(bodyText!).data).toBe(encRes.toString('base64'));
+        return new Response(
+          JSON.stringify({
+            status: 0,
+            result: {
+              friends: [
+                {
+                  nsaId: 'nsa-sw2',
+                  name: 'SwitchTwoFriend',
+                  imageUri: null,
+                  presence: {
+                    state: 'PLAYING',
+                    updatedAt: 1700000000,
+                    logoutAt: 0,
+                    platform: 2,
+                    game: {
+                      name: 'Mario Kart World',
+                      totalPlayTime: 5555,
+                      firstPlayedAt: 1500000000,
+                    },
+                  },
+                },
+                {
+                  nsaId: 'nsa-sw1',
+                  name: 'SwitchOneFriend',
+                  imageUri: null,
+                  presence: {
+                    state: 'PLAYING',
+                    updatedAt: 1700000000,
+                    logoutAt: 0,
+                    platform: 1,
+                    game: {
+                      name: 'Splatoon 3',
+                      totalPlayTime: 7777,
+                      firstPlayedAt: 1400000000,
+                    },
+                  },
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'text/plain' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
+    tempDirs.push(harness.dataDir);
+    fs.writeFileSync(
+      path.join(harness.dataDir, 'auth-session.vault'),
+      `enc-v1:${Buffer.from(
+        JSON.stringify({
+          sessionToken: 'sess-v4',
+          coralAccessToken: 'coral-v4-seeded',
+          coralTokenExpiresAtMs: Date.now() + 3_600_000,
+          activeFProvider: 'custom',
+          watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherV4' },
+          nsoVersion: '3.6.0',
+        }),
+        'utf8',
+      ).toString('base64')}`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(harness.dataDir, 'settings.json'),
+      JSON.stringify({ fProviderCustomUrl: 'https://selfhosted.local.test/api/znca', targetNsaId: null }),
+      'utf8',
+    );
+
+    await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: harness.fetchImpl,
+      discordTransport: harness.discordTransport,
+    });
+
+    const state = await harness.invoke(IPC_CHANNELS.REFRESH_FRIEND_LIST);
+    expect(state.friends.items).toHaveLength(2);
+    expect(state.friends.items[0]!.presence.platform).toBe('Switch 2');
+    expect(state.friends.items[1]!.presence.platform).toBe('Switch');
+    expect(JSON.stringify(state)).not.toContain('totalPlayTime');
+    expect(JSON.stringify(state)).not.toContain('firstPlayedAt');
   });
 });

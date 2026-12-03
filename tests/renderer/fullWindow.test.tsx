@@ -101,7 +101,7 @@ describe('Full Window shell via window.nxrpc seam', () => {
           consecutiveFailures: 2,
           nextPollAtMs: baseNow + 120_000,
           backoffUntilMs: baseNow + 120_000,
-          errorMessage: 'Coral /v3/Friend/List failed (HTTP 503). Retrying in 120s.',
+          errorMessage: 'Coral /v4/Friend/List failed (HTTP 503). Retrying in 120s.',
         },
         target: {
           selectedNsaId: 'nsa-missing',
@@ -339,6 +339,11 @@ describe('Full Window shell via window.nxrpc seam', () => {
     await user.click(dockSwitch);
     expect(api.updateSettings).toHaveBeenCalledWith({ showInDock: true });
     expect(dockSwitch).toHaveAttribute('aria-checked', 'true');
+
+    const nxapiAuthInput = fullScope.getByLabelText(/nxapi-auth Public Client ID/i);
+    await user.type(nxapiAuthInput, 'nxapi-public-client-xyz');
+    await user.click(fullScope.getByRole('button', { name: /Save nxapi-auth ID/i }));
+    expect(api.setNxapiAuthClientId).toHaveBeenCalledWith('nxapi-public-client-xyz');
 
     const fUrlInput = fullScope.getByLabelText(/Custom f-Provider URL/i);
     await user.type(fUrlInput, 'https://znca.local.example/api/znca/f');

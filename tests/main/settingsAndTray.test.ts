@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
-import { createRuntimeTestHarness, seedAuthenticatedVault } from './helpers/runtimeHarness';
+import { createRuntimeTestHarness, encodeCoralTestBinary, handleZncaV4TestRequest, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
 const tempDirs: string[] = [];
 const activeRuntimes: AppRuntime[] = [];
@@ -149,37 +149,36 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     let currentGameName = 'Mario Kart World';
     let currentShopUri = 'https://ec.nintendo.com/title_detail/mkw';
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-target',
-                  name: 'Alex Switch',
-                  imageUri: null,
-                  presence: {
-                    state: 'PLAYING',
-                    updatedAt: 1_700_000_000,
-                    logoutAt: 0,
-                    platform: 'Switch 2',
-                    game: {
-                      name: currentGameName,
-                      shopUri: currentShopUri,
-                      sysDescription: 'Online',
-                      totalPlayTime: 9000,
-                      firstPlayedAt: 1_600_000_000,
-                    },
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: null,
+                presence: {
+                  state: 'PLAYING',
+                  updatedAt: 1_700_000_000,
+                  logoutAt: 0,
+                  platform: 2,
+                  game: {
+                    name: currentGameName,
+                    shopUri: currentShopUri,
+                    sysDescription: 'Online',
+                    totalPlayTime: 9000,
+                    firstPlayedAt: 1_600_000_000,
                   },
                 },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+              },
+            ],
+          },
+        });
       }
       return new Response('{}', { status: 404 });
     });

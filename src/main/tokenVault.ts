@@ -35,11 +35,11 @@ function parsePersistedSession(jsonText: string): PersistedAuthSession | null {
           ? parsed.coralTokenExpiresAtMs
           : null,
       activeFProvider:
-        parsed.activeFProvider === 'imink' ||
-        parsed.activeFProvider === 'nxapi-znca-api' ||
-        parsed.activeFProvider === 'custom'
+        parsed.activeFProvider === 'nxapi-znca-api' || parsed.activeFProvider === 'custom'
           ? parsed.activeFProvider
-          : null,
+          : parsed.activeFProvider === ('imink' as unknown)
+            ? 'nxapi-znca-api'
+            : null,
       watcherAccount:
         parsed.watcherAccount &&
         typeof parsed.watcherAccount.country === 'string' &&

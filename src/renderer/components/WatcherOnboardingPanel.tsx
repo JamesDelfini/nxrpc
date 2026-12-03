@@ -1,26 +1,40 @@
 import { useState, type FormEvent } from 'react';
 import type { AuthSessionState } from '../../shared/types';
+import { OptionalSettingForm } from './OptionalSettingForm';
 
 interface WatcherOnboardingPanelProps {
   auth: AuthSessionState;
   pollingPaused?: boolean;
+  fProviderCustomUrl: string | null;
+  nxapiAuthClientId: string | null;
+  zncaConsentAccepted: boolean;
   onStartOAuthWindow: () => void;
   onOpenOAuthSystemBrowser: () => void;
   onSubmitOAuthRedirectUrl: (url: string) => void;
   onRetryAuthSession: () => void;
+  onSetNxapiAuthClientId: (clientId: string | null) => void;
+  onSetZncaConsentAccepted: (accepted: boolean) => void;
 }
 
 export function WatcherOnboardingPanel({
   auth,
   pollingPaused = false,
+  fProviderCustomUrl,
+  nxapiAuthClientId,
+  zncaConsentAccepted,
   onStartOAuthWindow,
   onOpenOAuthSystemBrowser,
   onSubmitOAuthRedirectUrl,
   onRetryAuthSession,
+  onSetNxapiAuthClientId,
+  onSetZncaConsentAccepted,
 }: WatcherOnboardingPanelProps) {
   const [pastedUrl, setPastedUrl] = useState('');
   const isSigningIn = auth.status === 'signing_in';
   const isVaultUnavailable = auth.status === 'vault_unavailable';
+  const requiresHostedConsent = fProviderCustomUrl === null;
+  const isConsentBlocked = requiresHostedConsent && !zncaConsentAccepted;
+  const disableSignInActions = isVaultUnavailable || isConsentBlocked;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -64,20 +78,76 @@ export function WatcherOnboardingPanel({
       </ol>
 
       <div className="fw-privacy-notice" data-testid="f-provider-privacy-notice">
-        <strong>f-Token Attestation Privacy</strong>
+        <strong>nxapi-znca-api Attestation &amp; Encryption Disclosure</strong>
         <p>
-          Client attestation defaults to <code>imink</code> with automatic fallback to{' '}
-          <code>nxapi-znca-api</code> (or your self-hosted URL below). Only short-lived JWTs (
-          <code>id_token</code>), timestamps, and request IDs are sent to the <code>f</code>{' '}
-          provider — never your <code>session_token</code>.
+          Unless you configure a self-hosted server below, Coral v4 authentication and Presence
+          sync use{' '}
+          <a
+            href="https://github.com/samuelthomas2774/nxapi-znca-api/blob/main/docs/public-api-terms.md"
+            target="_blank"
+            rel="noreferrer"
+          >
+            nxapi-znca-api
+          </a>{' '}
+          (with free <code>client_credentials</code> authorization via{' '}
+          <a href="https://nxapi-auth.fancy.org.uk/" target="_blank" rel="noreferrer">
+            nxapi-auth
+          </a>
+          ). Short-lived JWTs (<code>id_token</code>), Coral access tokens, and Coral request /
+          response payloads pass through that service for Nintendo request signing and binary
+          encryption — <strong>never</strong> your long-lived Nintendo <code>session_token</code>.
         </p>
+
+        {requiresHostedConsent ? (
+          <label className="fw-consent-label" htmlFor="znca-consent-checkbox">
+            <input
+              id="znca-consent-checkbox"
+              type="checkbox"
+              checked={zncaConsentAccepted}
+              disabled={isVaultUnavailable}
+              onChange={(event) => onSetZncaConsentAccepted(event.target.checked)}
+            />
+            <span>
+              I have reviewed the{' '}
+              <a
+                href="https://github.com/samuelthomas2774/nxapi-znca-api/blob/main/docs/public-api-terms.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                nxapi-znca-api Public API Terms
+              </a>{' '}
+              and consent to sending my short-lived JWTs, Coral token, and Coral payloads to{' '}
+              <code>nxapi-znca-api</code>.
+            </span>
+          </label>
+        ) : (
+          <div className="fw-field-hint">
+            Custom attestation server active ({fProviderCustomUrl}). Hosted disclosure waived.
+          </div>
+        )}
       </div>
+
+      {requiresHostedConsent ? (
+        <div className="fw-setup-subcard">
+          <OptionalSettingForm
+            inputId="onboarding-nxapi-auth-client-id"
+            label="nxapi-auth Public Client ID (free at nxapi-auth.fancy.org.uk)"
+            inputType="text"
+            placeholder="Paste your Public Client ID"
+            submitLabel="Save nxapi-auth ID"
+            value={nxapiAuthClientId}
+            activeHint={(val) => `Using nxapi-auth Public Client ID: ${val}`}
+            defaultHint="Create an OAuth client (type: Public) at nxapi-auth.fancy.org.uk and paste its Client ID here before signing in."
+            onSave={onSetNxapiAuthClientId}
+          />
+        </div>
+      ) : null}
 
       <div className="fw-auth-actions">
         <button
           type="button"
           className="fw-primary-btn"
-          disabled={isSigningIn || isVaultUnavailable}
+          disabled={isSigningIn || disableSignInActions}
           onClick={onStartOAuthWindow}
         >
           {isSigningIn ? 'Waiting for Nintendo Sign-In…' : 'Sign In with Watcher Account'}
@@ -85,12 +155,18 @@ export function WatcherOnboardingPanel({
         <button
           type="button"
           className="footer-btn"
-          disabled={isVaultUnavailable}
+          disabled={disableSignInActions}
           onClick={onOpenOAuthSystemBrowser}
         >
           Open in System Browser
         </button>
       </div>
+      {isConsentBlocked ? (
+        <div className="fw-field-hint" data-testid="consent-required-hint">
+          Accept the nxapi-znca-api disclosure above (or configure a custom self-hosted URL below) to
+          enable sign-in.
+        </div>
+      ) : null}
 
       <form className="fw-fallback-form" onSubmit={handleSubmit}>
         <label htmlFor="oauth-redirect-url" className="fw-field-label">

@@ -124,7 +124,17 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         },
       });
 
-      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      win.webContents.setWindowOpenHandler(({ url }) => {
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol === 'https:') {
+            void shell.openExternal(parsed.toString());
+          }
+        } catch {
+          // Ignore malformed external URLs.
+        }
+        return { action: 'deny' };
+      });
       win.webContents.on('will-navigate', (event, targetUrl) => {
         const allowedDevOrigin = config.devServerUrl ? new URL(config.devServerUrl).origin : null;
         if (allowedDevOrigin && targetUrl.startsWith(allowedDevOrigin)) return;

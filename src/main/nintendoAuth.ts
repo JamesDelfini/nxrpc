@@ -1,16 +1,24 @@
 import crypto from 'node:crypto';
-import type { FProviderKind, WatcherAccountSummary } from '../shared/types';
+import { DEFAULT_NSO_VERSION, NXRPC_USER_AGENT } from '../shared/constants';
+import type { WatcherAccountSummary } from '../shared/types';
+import {
+  fetchZncaNsoVersion,
+  postCoralEncryptedJson,
+  requestZncaEncryptedTokenLogin,
+  ZncaApiError,
+  type ZncaRequestContext,
+} from './nintendoZncaClient';
 import type { PersistedAuthSession } from './tokenVault';
+
+export { DEFAULT_NSO_VERSION };
 
 export const NINTENDO_CLIENT_ID = '71b963c1b7b6d119';
 export const NINTENDO_REDIRECT_URI = 'npf71b963c1b7b6d119://auth';
 export const OAUTH_PARTITION = 'persist:nintendo-auth' as const;
 
-const IMINK_F_URL = 'https://api.imink.app/f';
-const IMINK_CONFIG_URL = 'https://api.imink.app/config';
-const NXAPI_FALLBACK_F_URL = 'https://nxapi-znca-api.fancy.org.uk/api/znca/f';
-export const DEFAULT_NSO_VERSION = '2.10.1';
-const USER_AGENT_APP = 'nxrpc/0.1.0';
+const CORAL_V4_LOGIN_URL = 'https://api-lp1.znc.srv.nintendo.net/v4/Account/Login';
+const CORAL_V4_GET_TOKEN_URL = 'https://api-lp1.znc.srv.nintendo.net/v4/Account/GetToken';
+const USER_AGENT_APP = NXRPC_USER_AGENT;
 
 export interface PendingPkceFlow {
   state: string;
@@ -59,7 +67,7 @@ export function createPkceFlow(): PendingPkceFlow {
   url.searchParams.set('client_id', NINTENDO_CLIENT_ID);
   url.searchParams.set('redirect_uri', NINTENDO_REDIRECT_URI);
   url.searchParams.set('response_type', 'session_token_code');
-  url.searchParams.set('scope', 'openid user user.birthday user.mii user.screenName');
+  url.searchParams.set('scope', 'openid user user.birthday user.screenName');
   url.searchParams.set('session_token_code_challenge', challenge);
   url.searchParams.set('session_token_code_challenge_method', 'S256');
   url.searchParams.set('state', state);
@@ -191,114 +199,37 @@ export async function exchangeSessionToken(
   return res.data.session_token;
 }
 
-async function resolveNsoVersion(
-  fetchFn: typeof globalThis.fetch,
-  customFProviderUrl: string | null,
-): Promise<string> {
-  if (customFProviderUrl) {
-    return DEFAULT_NSO_VERSION;
+function extractJwtSubject(idToken: string): string {
+  const parts = idToken.split('.');
+  if (parts.length < 2) {
+    return '';
   }
-
   try {
-    const res = await fetchJson(
-      fetchFn,
-      IMINK_CONFIG_URL,
-      { method: 'GET', headers: { 'User-Agent': USER_AGENT_APP } },
-      'imink config lookup',
-    );
-    if (res.ok && typeof res.data.nso_version === 'string' && res.data.nso_version.length > 0) {
-      return res.data.nso_version;
-    }
+    const decoded = JSON.parse(Buffer.from(parts[1]!, 'base64url').toString('utf8')) as {
+      sub?: unknown;
+    };
+    return typeof decoded.sub === 'string' ? decoded.sub : '';
   } catch {
-    // Best-effort version lookup; fall back to bundled NSO version.
+    return '';
   }
-  return DEFAULT_NSO_VERSION;
 }
 
-interface FTokenResult {
-  f: string;
-  timestamp: number | string;
-  requestId: string;
-  provider: FProviderKind;
-}
-
-async function requestFTokenFromEndpoint(
-  fetchFn: typeof globalThis.fetch,
-  endpointUrl: string,
-  provider: FProviderKind,
-  idToken: string,
-): Promise<FTokenResult> {
-  const res = await fetchJson(
-    fetchFn,
-    endpointUrl,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'User-Agent': USER_AGENT_APP,
-      },
-      // Privacy invariant: transmit ONLY short-lived JWT id_token + hash_method, never session_token.
-      body: JSON.stringify({
-        token: idToken,
-        hash_method: 1,
-      }),
-    },
-    `f-provider (${provider})`,
-  );
-
-  const f = res.data.f;
-  const timestamp = res.data.timestamp;
-  const requestId = res.data.request_id;
-  if (
-    !res.ok ||
-    typeof f !== 'string' ||
-    f.length === 0 ||
-    (typeof timestamp !== 'number' && typeof timestamp !== 'string') ||
-    typeof requestId !== 'string' ||
-    requestId.length === 0
-  ) {
-    throw new NintendoAuthError(
-      'transient',
-      `f-token provider (${provider}) returned HTTP ${res.status}.`,
-    );
-  }
-
-  return { f, timestamp, requestId, provider };
-}
-
-async function generateFToken(
-  fetchFn: typeof globalThis.fetch,
-  idToken: string,
-  customFProviderUrl: string | null,
-): Promise<FTokenResult> {
-  if (customFProviderUrl) {
-    return requestFTokenFromEndpoint(fetchFn, customFProviderUrl, 'custom', idToken);
-  }
-
-  try {
-    return await requestFTokenFromEndpoint(fetchFn, IMINK_F_URL, 'imink', idToken);
-  } catch {
-    try {
-      return await requestFTokenFromEndpoint(fetchFn, NXAPI_FALLBACK_F_URL, 'nxapi-znca-api', idToken);
-    } catch (fallbackError) {
-      throw new NintendoAuthError(
-        'transient',
-        `All f-token providers failed (imink and nxapi-znca-api unavailable). Your session_token is preserved — retry later. (${fallbackError instanceof Error ? fallbackError.message : 'Outage'})`,
-      );
-    }
-  }
+export interface CoralAuthOptions {
+  renewWithGetToken?: boolean;
 }
 
 /**
- * Authenticates Coral /v3/Account/Login using an existing Watcher Account session_token.
- * Distinguishes genuine invalid_grant rejections from transient f-provider/network outages.
+ * Authenticates Coral `/v4/Account/Login` (or renews via `/v4/Account/GetToken`) using an existing
+ * Watcher Account `session_token` and binary request/response encryption via `nxapi-znca-api`.
+ * Distinguishes genuine `invalid_grant` rejections from transient provider/network outages.
  */
 export async function authenticateCoralSession(
-  fetchFn: typeof globalThis.fetch,
+  zncaContext: ZncaRequestContext,
   sessionToken: string,
-  customFProviderUrl: string | null,
   nowMs: number,
+  options: CoralAuthOptions = {},
 ): Promise<PersistedAuthSession> {
+  const fetchFn = zncaContext.fetchFn;
   const tokenRes = await fetchJson(
     fetchFn,
     'https://accounts.nintendo.com/connect/1.0.0/api/token',
@@ -354,11 +285,15 @@ export async function authenticateCoralSession(
   }
 
   const country = typeof userRes.data.country === 'string' ? userRes.data.country : null;
-  const birthday = typeof userRes.data.birthday === 'string' ? userRes.data.birthday : null;
   const language = typeof userRes.data.language === 'string' ? userRes.data.language : null;
-  if (!country || !birthday || !language) {
+  if (!country || !language) {
     throw new NintendoAuthError('transient', 'Nintendo users/me profile is missing required fields.');
   }
+
+  const naId =
+    typeof userRes.data.id === 'string' && userRes.data.id.length > 0
+      ? userRes.data.id
+      : extractJwtSubject(idToken);
 
   const watcherAccount: WatcherAccountSummary = {
     country,
@@ -366,39 +301,58 @@ export async function authenticateCoralSession(
     displayName: typeof userRes.data.nickname === 'string' ? userRes.data.nickname : null,
   };
 
-  const nsoVersion = await resolveNsoVersion(fetchFn, customFProviderUrl);
-  const fResult = await generateFToken(fetchFn, idToken, customFProviderUrl);
+  let nsoVersion: string;
+  let encryptedRequestBytes: Uint8Array;
+  let providerKind: PersistedAuthSession['activeFProvider'];
+  const coralUrl = options.renewWithGetToken ? CORAL_V4_GET_TOKEN_URL : CORAL_V4_LOGIN_URL;
+  const parameter: Record<string, unknown> = options.renewWithGetToken
+    ? { timestamp: 0, f: '', requestId: '', naIdToken: idToken }
+    : { naIdToken: idToken, language, timestamp: 0, requestId: '', f: '' };
 
-  const coralRes = await fetchJson(
-    fetchFn,
-    'https://api-lp1.znc.srv.nintendo.net/v3/Account/Login',
-    {
-      method: 'POST',
-      headers: {
-        'X-Platform': 'Android',
-        'X-ProductVersion': nsoVersion,
-        'User-Agent': `com.nintendo.znca/${nsoVersion} (Android/11)`,
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify({
-        parameter: {
-          naIdToken: idToken,
-          naBirthday: birthday,
-          naCountry: country,
-          language,
-          timestamp: fResult.timestamp,
-          requestId: fResult.requestId,
-          f: fResult.f,
-        },
-      }),
-    },
-    'Nintendo Coral /v3/Account/Login',
-  );
+  try {
+    nsoVersion = await fetchZncaNsoVersion(zncaContext);
+    const loginPayload = await requestZncaEncryptedTokenLogin(zncaContext, {
+      idToken,
+      naId,
+      coralUrl,
+      parameter,
+      nsoVersion,
+    });
+    encryptedRequestBytes = loginPayload.encryptedRequestBytes;
+    providerKind = loginPayload.providerKind;
+  } catch (error) {
+    if (error instanceof ZncaApiError) {
+      throw new NintendoAuthError('transient', error.message);
+    }
+    throw error;
+  }
 
-  const coralStatus = coralRes.data.status;
+  let coralHttpStatus: number;
+  let coralData: Record<string, unknown> | null;
+  try {
+    const coralRes = await postCoralEncryptedJson(zncaContext, {
+      coralUrl,
+      coralToken: null,
+      bodyBytes: encryptedRequestBytes,
+      nsoVersion,
+      language,
+    });
+    coralHttpStatus = coralRes.httpStatus;
+    coralData = coralRes.payload;
+  } catch (error) {
+    if (error instanceof ZncaApiError) {
+      throw new NintendoAuthError('transient', error.message);
+    }
+    throw new NintendoAuthError(
+      'transient',
+      `Nintendo Coral ${options.renewWithGetToken ? '/v4/Account/GetToken' : '/v4/Account/Login'} failed (${error instanceof Error ? error.message : 'Network error'}). Your session_token is preserved.`,
+    );
+  }
+
+  const coralStatus = coralData?.status;
   const resultObj =
-    coralRes.data.result && typeof coralRes.data.result === 'object'
-      ? (coralRes.data.result as Record<string, unknown>)
+    coralData?.result && typeof coralData.result === 'object'
+      ? (coralData.result as Record<string, unknown>)
       : null;
   const credentialObj =
     resultObj?.webApiServerCredential && typeof resultObj.webApiServerCredential === 'object'
@@ -408,14 +362,17 @@ export async function authenticateCoralSession(
   const expiresInSec = typeof credentialObj?.expiresIn === 'number' ? credentialObj.expiresIn : 7200;
 
   if (
-    !coralRes.ok ||
+    coralHttpStatus < 200 ||
+    coralHttpStatus >= 300 ||
     (typeof coralStatus === 'number' && coralStatus !== 0) ||
     typeof coralAccessToken !== 'string' ||
     coralAccessToken.length === 0
   ) {
+    const endpointLabel = options.renewWithGetToken ? '/v4/Account/GetToken' : '/v4/Account/Login';
+    const upgradeHint = coralStatus === 9427 ? ' (NSO version mismatch — retry or update)' : '';
     throw new NintendoAuthError(
       'transient',
-      `Coral /v3/Account/Login failed (HTTP ${coralRes.status}, status ${String(coralStatus ?? 'unknown')}). Your session_token is preserved.`,
+      `Coral ${endpointLabel} failed (HTTP ${coralHttpStatus}, status ${String(coralStatus ?? 'unknown')}${upgradeHint}). Your session_token is preserved.`,
     );
   }
 
@@ -423,7 +380,7 @@ export async function authenticateCoralSession(
     sessionToken,
     coralAccessToken,
     coralTokenExpiresAtMs: nowMs + expiresInSec * 1000,
-    activeFProvider: fResult.provider,
+    activeFProvider: providerKind,
     watcherAccount,
     nsoVersion,
   };

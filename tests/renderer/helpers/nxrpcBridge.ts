@@ -142,7 +142,7 @@ export function makeAppShellState(
       status: 'authenticated',
       hasSessionToken: true,
       pendingSystemBrowserUrl: false,
-      activeFProvider: 'imink',
+      activeFProvider: 'nxapi-znca-api',
       watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherAccount' },
       errorMessage: null,
       reauthPrompt: null,
@@ -169,6 +169,8 @@ export function makeAppShellState(
     },
     gracePeriodSec: 180,
     fProviderCustomUrl: null,
+    nxapiAuthClientId: null,
+    zncaConsentAccepted: false,
     discordClientId: null,
     popoverVisible: false,
     fullWindowVisible: true,
@@ -185,6 +187,8 @@ export interface NxrpcBridgeHandlers {
   retryAuthSession?: (current: AppShellState) => AppShellState;
   signOut?: (current: AppShellState) => AppShellState;
   setFProviderUrl?: (current: AppShellState, url: string | null) => AppShellState;
+  setNxapiAuthClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
+  setZncaConsentAccepted?: (current: AppShellState, accepted: boolean) => AppShellState;
   setDiscordClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
   setGracePeriodSec?: (current: AppShellState, seconds: number) => AppShellState;
   refreshFriendList?: (current: AppShellState) => AppShellState;
@@ -247,6 +251,22 @@ export function installNxrpcBridge(
         handlers.setFProviderUrl
           ? handlers.setFProviderUrl(state, url)
           : { ...state, fProviderCustomUrl: url },
+      );
+      return state;
+    }),
+    setNxapiAuthClientId: vi.fn(async (clientId) => {
+      publish(
+        handlers.setNxapiAuthClientId
+          ? handlers.setNxapiAuthClientId(state, clientId)
+          : { ...state, nxapiAuthClientId: clientId },
+      );
+      return state;
+    }),
+    setZncaConsentAccepted: vi.fn(async (accepted) => {
+      publish(
+        handlers.setZncaConsentAccepted
+          ? handlers.setZncaConsentAccepted(state, accepted)
+          : { ...state, zncaConsentAccepted: accepted },
       );
       return state;
     }),

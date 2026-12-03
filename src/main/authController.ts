@@ -11,7 +11,9 @@ import {
   parseOAuthRedirectUrl,
   type PendingPkceFlow,
 } from './nintendoAuth';
-import type { SettingsStore } from './settingsStore';
+import type { ZncaRequestContext } from './nintendoZncaClient';
+import { NxapiAuthClient } from './nxapiAuthClient';
+import { normalizeNxapiAuthClientId, type SettingsStore } from './settingsStore';
 import type { PersistedAuthSession, TokenVault } from './tokenVault';
 
 export interface AuthControllerDeps {
@@ -28,6 +30,8 @@ export interface AuthControllerDeps {
 export interface AuthSnapshot {
   auth: AuthSessionState;
   fProviderCustomUrl: string | null;
+  nxapiAuthClientId: string | null;
+  zncaConsentAccepted: boolean;
 }
 
 export interface CoralCredential {
@@ -39,6 +43,7 @@ export interface CoralCredential {
 export interface AuthController {
   init: () => Promise<void>;
   getSnapshot: () => AuthSnapshot;
+  getZncaContext: () => ZncaRequestContext;
   getCoralCredential: () => CoralCredential | null;
   refreshCoralAuthSession: () => Promise<boolean>;
   startOAuthWindow: () => Promise<void>;
@@ -46,6 +51,8 @@ export interface AuthController {
   submitOAuthRedirectUrl: (redirectUrl: string) => Promise<void>;
   retryAuthSession: () => Promise<void>;
   setFProviderUrl: (rawUrl: string | null) => Promise<void>;
+  setNxapiAuthClientId: (clientId: string | null) => Promise<void>;
+  setZncaConsentAccepted: (accepted: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   dispose: () => void;
 }
@@ -56,7 +63,10 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
   let activeOAuthWindow: HostOAuthWindow | null = null;
   let markWindowSuperseded: (() => void) | null = null;
   let fProviderCustomUrl: string | null = null;
+  let nxapiAuthClientId: string | null = null;
+  let zncaConsentAccepted = false;
   let authSecrets: PersistedAuthSession | null = null;
+  const nxapiAuthClient = new NxapiAuthClient(deps.fetchFn, () => deps.host.now());
   let authState: AuthSessionState = {
     status: 'unauthenticated',
     hasSessionToken: false,
@@ -67,10 +77,34 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     reauthPrompt: null,
   };
 
+  const getZncaContext = (): ZncaRequestContext => ({
+    fetchFn: deps.fetchFn,
+    customUrl: fProviderCustomUrl,
+    nxapiAuthClientId:
+      nxapiAuthClientId ?? normalizeNxapiAuthClientId(process.env.NXAPI_AUTH_CLIENT_ID),
+    consentAccepted: zncaConsentAccepted,
+    nxapiAuthClient,
+  });
+
   const getSnapshot = (): AuthSnapshot => ({
     auth: { ...authState },
     fProviderCustomUrl,
+    nxapiAuthClientId,
+    zncaConsentAccepted,
   });
+
+  const ensureHostedConsentBeforeOAuth = (): boolean => {
+    if (fProviderCustomUrl !== null || zncaConsentAccepted) {
+      return true;
+    }
+    authState = {
+      ...authState,
+      errorMessage:
+        'Please accept the nxapi-znca-api data-sharing disclosure before signing in, or configure a custom self-hosted URL.',
+    };
+    deps.onStateChanged();
+    return false;
+  };
 
   const closeActiveOAuthWindow = (): void => {
     markWindowSuperseded?.();
@@ -98,13 +132,14 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
   const applyCoralAuthentication = async (
     sessionToken: string,
     notifyAuthenticated = true,
+    renewWithGetToken = false,
   ): Promise<void> => {
     try {
       const nextSecrets = await authenticateCoralSession(
-        deps.fetchFn,
+        getZncaContext(),
         sessionToken,
-        fProviderCustomUrl,
         deps.host.now(),
+        { renewWithGetToken },
       );
       await deps.vault.save(nextSecrets);
       authSecrets = nextSecrets;
@@ -218,6 +253,8 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
   const init = async (): Promise<void> => {
     const loadedConfig = await deps.settingsStore.load();
     fProviderCustomUrl = loadedConfig.fProviderCustomUrl;
+    nxapiAuthClientId = loadedConfig.nxapiAuthClientId ?? null;
+    zncaConsentAccepted = Boolean(loadedConfig.zncaConsentAccepted);
 
     const vaultLoad = await deps.vault.load();
     if (vaultLoad.status === 'encryption_unavailable') {
@@ -251,6 +288,9 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
 
   const startOAuthWindow = async (): Promise<void> => {
     if (!(await ensureEncryptionAvailable())) {
+      return;
+    }
+    if (!ensureHostedConsentBeforeOAuth()) {
       return;
     }
     if (activeOAuthWindow && !activeOAuthWindow.isDestroyed()) {
@@ -325,6 +365,9 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     if (!(await ensureEncryptionAvailable())) {
       return;
     }
+    if (!ensureHostedConsentBeforeOAuth()) {
+      return;
+    }
     closeActiveOAuthWindow();
 
     const flow = createPkceFlow();
@@ -378,6 +421,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     try {
       const normalized = normalizeCustomFProviderUrl(rawUrl);
       fProviderCustomUrl = normalized;
+      nxapiAuthClient.clearCache();
       await deps.settingsStore.update({ fProviderCustomUrl: normalized });
       authState = {
         ...authState,
@@ -392,9 +436,32 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     deps.onStateChanged();
   };
 
+  const setNxapiAuthClientId = async (clientId: string | null): Promise<void> => {
+    const normalized = normalizeNxapiAuthClientId(clientId);
+    nxapiAuthClientId = normalized;
+    nxapiAuthClient.clearCache();
+    await deps.settingsStore.update({ nxapiAuthClientId: normalized });
+    authState = {
+      ...authState,
+      errorMessage: null,
+    };
+    deps.onStateChanged();
+  };
+
+  const setZncaConsentAccepted = async (accepted: boolean): Promise<void> => {
+    zncaConsentAccepted = Boolean(accepted);
+    await deps.settingsStore.update({ zncaConsentAccepted });
+    authState = {
+      ...authState,
+      errorMessage: null,
+    };
+    deps.onStateChanged();
+  };
+
   const signOut = async (): Promise<void> => {
     pendingPkce = null;
     closeActiveOAuthWindow();
+    nxapiAuthClient.clearCache();
     await deps.clearDiscordPresence();
     deps.onSignedOut();
     authSecrets = null;
@@ -415,6 +482,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
 
   const dispose = (): void => {
     markWindowSuperseded?.();
+    nxapiAuthClient.clearCache();
     if (activeOAuthWindow && !activeOAuthWindow.isDestroyed()) {
       activeOAuthWindow.destroy();
     }
@@ -436,13 +504,14 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     if (!authSecrets?.sessionToken) {
       return false;
     }
-    await applyCoralAuthentication(authSecrets.sessionToken, false);
+    await applyCoralAuthentication(authSecrets.sessionToken, false, Boolean(authSecrets.coralAccessToken));
     return authState.status === 'authenticated';
   };
 
   return {
     init,
     getSnapshot,
+    getZncaContext,
     getCoralCredential,
     refreshCoralAuthSession,
     startOAuthWindow,
@@ -450,6 +519,8 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     submitOAuthRedirectUrl,
     retryAuthSession,
     setFProviderUrl,
+    setNxapiAuthClientId,
+    setZncaConsentAccepted,
     signOut,
     dispose,
   };

@@ -41,7 +41,7 @@ function installOnboardingBridge(initialState: AppShellState) {
         status: 'authenticated',
         hasSessionToken: true,
         pendingSystemBrowserUrl: false,
-        activeFProvider: 'imink',
+        activeFProvider: 'nxapi-znca-api',
         watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherTwo' },
         errorMessage: null,
         reauthPrompt: null,
@@ -68,7 +68,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
     cleanup();
   });
 
-  it('displays guided Watcher Account checklist, explicit f-provider privacy notice, and starts isolated OAuth sign-in', async () => {
+  it('displays guided Watcher Account checklist, explicit nxapi-znca-api consent gate, Client ID input, and starts isolated OAuth sign-in after consent', async () => {
     const user = userEvent.setup();
     const { api } = installOnboardingBridge(makeAuthShellState());
 
@@ -81,11 +81,27 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
     const privacyNotice = screen.getByTestId('f-provider-privacy-notice');
     expect(privacyNotice).toHaveTextContent(/short-lived JWT/i);
-    expect(privacyNotice).toHaveTextContent(/timestamps/i);
-    expect(privacyNotice).toHaveTextContent(/request IDs/i);
+    expect(privacyNotice).toHaveTextContent(/Coral access tokens/i);
     expect(privacyNotice).toHaveTextContent(/never.*session_token/i);
+    expect(privacyNotice).toHaveTextContent(/nxapi-znca-api/i);
 
-    await user.click(screen.getByRole('button', { name: /Sign In with Watcher Account/i }));
+    const signInBtn = screen.getByRole('button', { name: /Sign In with Watcher Account/i });
+    const browserBtn = screen.getByRole('button', { name: /Open in System Browser/i });
+    expect(signInBtn).toBeDisabled();
+    expect(browserBtn).toBeDisabled();
+    expect(screen.getByTestId('consent-required-hint')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: /consent/i }));
+    expect(api.setZncaConsentAccepted).toHaveBeenCalledWith(true);
+    expect(signInBtn).toBeEnabled();
+    expect(browserBtn).toBeEnabled();
+
+    const nxapiClientInput = screen.getByLabelText(/nxapi-auth Public Client ID \(free/i);
+    await user.type(nxapiClientInput, 'my-public-client-123');
+    await user.click(screen.getAllByRole('button', { name: /Save nxapi-auth ID/i })[0]!);
+    expect(api.setNxapiAuthClientId).toHaveBeenCalledWith('my-public-client-123');
+
+    await user.click(signInBtn);
     expect(api.startOAuthWindow).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain('totalPlayTime');
     expect(container.textContent).not.toContain('firstPlayedAt');
@@ -93,7 +109,9 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
   it('supports system-browser fallback and manual paste of npf redirect URL to complete sign-in', async () => {
     const user = userEvent.setup();
-    const { api } = installOnboardingBridge(makeAuthShellState());
+    const { api } = installOnboardingBridge(
+      makeAuthShellState({}, { zncaConsentAccepted: true, nxapiAuthClientId: 'test-client' }),
+    );
 
     render(<App view="full" />);
 
@@ -111,7 +129,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
     expect(await screen.findByRole('heading', { name: /Live Discord Preview/i })).toBeInTheDocument();
   });
 
-  it('allows configuring and clearing a custom self-hosted f-provider URL in Settings', async () => {
+  it('allows configuring and clearing a custom self-hosted f-provider URL in Settings and bypasses hosted consent when active', async () => {
     const user = userEvent.setup();
     const { api } = installOnboardingBridge(makeAuthShellState());
 
@@ -123,6 +141,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
     expect(api.setFProviderUrl).toHaveBeenCalledWith('https://znca.myserver.test/api/znca/f');
     expect(await screen.findByText(/Using custom f provider/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign In with Watcher Account/i })).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: /Use Default/i }));
     expect(api.setFProviderUrl).toHaveBeenCalledWith(null);
@@ -172,7 +191,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
       makeAuthShellState({
         status: 'authenticated',
         hasSessionToken: true,
-        activeFProvider: 'imink',
+        activeFProvider: 'nxapi-znca-api',
         watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherTwo' },
       }),
     );

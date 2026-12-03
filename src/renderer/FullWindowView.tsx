@@ -20,6 +20,8 @@ interface FullWindowViewProps {
   onRetryAuthSession: () => void;
   onSignOut: () => void;
   onSetFProviderUrl: (url: string | null) => void;
+  onSetNxapiAuthClientId: (clientId: string | null) => void;
+  onSetZncaConsentAccepted: (accepted: boolean) => void;
   onSetDiscordClientId: (clientId: string | null) => void;
   onSetGracePeriodSec: (seconds: number) => void;
   onRefreshFriends: () => void;
@@ -37,6 +39,8 @@ export function FullWindowView({
   onRetryAuthSession,
   onSignOut,
   onSetFProviderUrl,
+  onSetNxapiAuthClientId,
+  onSetZncaConsentAccepted,
   onSetDiscordClientId,
   onSetGracePeriodSec,
   onRefreshFriends,
@@ -52,6 +56,8 @@ export function FullWindowView({
     polling,
     gracePeriodSec,
     fProviderCustomUrl,
+    nxapiAuthClientId,
+    zncaConsentAccepted,
     discordClientId,
   } = shellState;
   const presentation = getPreviewPresentation(preview, nowMs);
@@ -89,10 +95,15 @@ export function FullWindowView({
           <WatcherOnboardingPanel
             auth={auth}
             pollingPaused={polling.status === 'paused'}
+            fProviderCustomUrl={fProviderCustomUrl}
+            nxapiAuthClientId={nxapiAuthClientId}
+            zncaConsentAccepted={zncaConsentAccepted}
             onStartOAuthWindow={onStartOAuthWindow}
             onOpenOAuthSystemBrowser={onOpenOAuthSystemBrowser}
             onSubmitOAuthRedirectUrl={onSubmitOAuthRedirectUrl}
             onRetryAuthSession={onRetryAuthSession}
+            onSetNxapiAuthClientId={onSetNxapiAuthClientId}
+            onSetZncaConsentAccepted={onSetZncaConsentAccepted}
           />
         ) : (
           <section className="fw-panel">
@@ -152,14 +163,25 @@ export function FullWindowView({
             onUpdateSettings={onUpdateSettings}
           />
           <OptionalSettingForm
+            inputId="nxapi-auth-client-id"
+            label="nxapi-auth Public Client ID (for hosted nxapi-znca-api)"
+            inputType="text"
+            placeholder="Paste Public Client ID from nxapi-auth.fancy.org.uk"
+            submitLabel="Save nxapi-auth ID"
+            value={nxapiAuthClientId}
+            activeHint={(val) => `Using nxapi-auth Public Client ID: ${val}`}
+            defaultHint="Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here (or set NXAPI_AUTH_CLIENT_ID)."
+            onSave={onSetNxapiAuthClientId}
+          />
+          <OptionalSettingForm
             inputId="custom-f-provider-url"
             label="Custom f-Provider URL (optional self-hosted nxapi-znca-api)"
             inputType="url"
-            placeholder="https://your-znca-server.example/api/znca/f"
+            placeholder="https://your-znca-server.example/api/znca"
             submitLabel="Save Provider URL"
             value={fProviderCustomUrl}
             activeHint={(val) => `Using custom f provider: ${val}`}
-            defaultHint="Default: imink primary with automatic nxapi-znca-api fallback."
+            defaultHint="Default: hosted nxapi-znca-api (Coral v4 + nxapi-auth OAuth 2.0)."
             onSave={onSetFProviderUrl}
           />
           <GracePeriodSettingsForm

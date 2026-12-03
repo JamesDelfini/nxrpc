@@ -17,6 +17,7 @@ import type {
   TrayMenuItem,
 } from '../../../src/main/electronHost';
 import type { AppShellState, AppWindowKind } from '../../../src/shared/types';
+import { IPC_CHANNELS } from '../../../src/shared/ipc';
 
 export interface FakeOAuthWindowRecord {
   options: OAuthWindowOptions;
@@ -398,6 +399,128 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   };
 }
 
+/** Encodes JSON into a synthetic non-JSON binary frame so tests exercise Coral v4 `/decrypt-response`. */
+export function encodeCoralTestBinary(
+  payload: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response {
+  const frame = Buffer.concat([
+    Buffer.from([0x00]),
+    Buffer.from(JSON.stringify(payload), 'utf8'),
+  ]);
+  return new Response(frame, {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+}
+
+/** Handles standard nxapi-auth OAuth discovery/tokens and znca v4 binary crypto endpoints in Main tests. */
+export function handleZncaV4TestRequest(
+  url: string,
+  init?: RequestInit,
+  options: { nsoVersion?: string; bearerToken?: string; skipAuth?: boolean } = {},
+): Response | null {
+  const nsoVersion = options.nsoVersion ?? '3.6.0';
+  const bearerToken = options.bearerToken ?? 'nxapi-bearer-test';
+  const bodyText = typeof init?.body === 'string' ? init.body : '';
+
+  if (url.includes('/.well-known/oauth-protected-resource')) {
+    if (options.skipAuth) {
+      return new Response('{}', { status: 404 });
+    }
+    return new Response(
+      JSON.stringify({
+        resource: url,
+        authorization_servers: ['https://nxapi-auth.fancy.org.uk'],
+      }),
+      { status: 200 },
+    );
+  }
+  if (url === 'https://nxapi-auth.fancy.org.uk/.well-known/oauth-authorization-server') {
+    return new Response(
+      JSON.stringify({
+        issuer: 'https://nxapi-auth.fancy.org.uk',
+        token_endpoint: 'https://nxapi-auth.fancy.org.uk/api/oauth/token',
+      }),
+      { status: 200 },
+    );
+  }
+  if (url === 'https://nxapi-auth.fancy.org.uk/api/oauth/token') {
+    return new Response(
+      JSON.stringify({
+        token_type: 'Bearer',
+        access_token: bearerToken,
+        refresh_token: 'nxapi-refresh-test',
+        expires_in: 3600,
+      }),
+      { status: 200 },
+    );
+  }
+  if (url.endsWith('/config')) {
+    return new Response(JSON.stringify({ nso_version: nsoVersion }), { status: 200 });
+  }
+  if (url.endsWith('/f')) {
+    let encTokenReq: string | undefined;
+    try {
+      const parsed = JSON.parse(bodyText) as {
+        encrypt_token_request?: { parameter?: Record<string, unknown> };
+      };
+      if (parsed.encrypt_token_request?.parameter) {
+        encTokenReq = Buffer.concat([
+          Buffer.from([0x00]),
+          Buffer.from(
+            JSON.stringify({
+              parameter: {
+                ...parsed.encrypt_token_request.parameter,
+                f: 'v4-f-test',
+                timestamp: 1700000001,
+                requestId: 'req-v4-test',
+              },
+            }),
+            'utf8',
+          ),
+        ]).toString('base64');
+      }
+    } catch {
+      encTokenReq = undefined;
+    }
+    return new Response(
+      JSON.stringify({
+        f: 'v4-f-test',
+        timestamp: 1700000001,
+        request_id: 'req-v4-test',
+        ...(encTokenReq ? { encrypted_token_request: encTokenReq } : {}),
+      }),
+      { status: 200 },
+    );
+  }
+  if (url.endsWith('/encrypt-request')) {
+    const parsed = JSON.parse(bodyText || '{}') as { data?: string };
+    const encoded = Buffer.from(parsed.data ?? '{}', 'utf8').toString('base64url');
+    return new Response(JSON.stringify({ data: encoded }), { status: 200 });
+  }
+  if (url.endsWith('/decrypt-response')) {
+    const parsed = JSON.parse(bodyText || '{}') as { data?: string };
+    const raw = Buffer.from(parsed.data ?? '', 'base64');
+    const jsonBytes = raw[0] === 0x00 ? raw.subarray(1) : raw;
+    return new Response(jsonBytes.toString('utf8'), {
+      status: 200,
+      headers: { 'content-type': 'text/plain' },
+    });
+  }
+  return null;
+}
+
+/** Accepts hosted nxapi-znca-api disclosure and configures a test Public Client ID on a test harness. */
+export async function acceptZncaOnboarding(
+  harness: ReturnType<typeof createRuntimeTestHarness>,
+  clientId = 'test-nxapi-client',
+): Promise<void> {
+  await harness.invoke(IPC_CHANNELS.SET_ZNCA_CONSENT, true);
+  await harness.invoke(IPC_CHANNELS.SET_NXAPI_AUTH_CLIENT_ID, clientId);
+}
+
 /** Seeds an encrypted Auth Session vault and optional settings.json inside a scratch data directory. */
 export function seedAuthenticatedVault(
   dataDir: string,
@@ -407,18 +530,25 @@ export function seedAuthenticatedVault(
     sessionToken: 'sess-seeded',
     coralAccessToken: 'coral-seeded-v1',
     coralTokenExpiresAtMs: options.coralTokenExpiresAtMs ?? Date.now() + 7_200_000,
-    activeFProvider: 'imink',
+    activeFProvider: 'nxapi-znca-api',
     watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherAccount' },
-    nsoVersion: '2.10.1',
+    nsoVersion: '3.6.0',
   };
   const encoded = Buffer.from(JSON.stringify(vaultPayload), 'utf8').toString('base64');
   fs.writeFileSync(path.join(dataDir, 'auth-session.vault'), `enc-v1:${encoded}`, 'utf8');
 
-  if (options.targetNsaId !== undefined) {
-    fs.writeFileSync(
-      path.join(dataDir, 'settings.json'),
-      JSON.stringify({ fProviderCustomUrl: null, targetNsaId: options.targetNsaId }, null, 2),
-      'utf8',
-    );
-  }
+  fs.writeFileSync(
+    path.join(dataDir, 'settings.json'),
+    JSON.stringify(
+      {
+        fProviderCustomUrl: null,
+        nxapiAuthClientId: 'test-nxapi-client',
+        zncaConsentAccepted: true,
+        targetNsaId: options.targetNsaId ?? null,
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
 }

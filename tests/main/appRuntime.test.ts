@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
 import type { AppShellState } from '../../src/shared/types';
-import { createRuntimeTestHarness, seedAuthenticatedVault } from './helpers/runtimeHarness';
+import { createRuntimeTestHarness, encodeCoralTestBinary, handleZncaV4TestRequest, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
 const createdTempDirs: string[] = [];
 const activeRuntimes: AppRuntime[] = [];
@@ -188,25 +188,24 @@ describe('createAppRuntime', () => {
       },
     };
 
-    const mockFetch: typeof globalThis.fetch = vi.fn(async (input) => {
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url === 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List') {
-        return new Response(
-          JSON.stringify({
-            status: 0,
-            result: {
-              friends: [
-                {
-                  nsaId: 'nsa-target',
-                  name: 'Alex Switch',
-                  imageUri: null,
-                  presence: currentPresence,
-                },
-              ],
-            },
-          }),
-          { status: 200 },
-        );
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: null,
+                presence: currentPresence,
+              },
+            ],
+          },
+        });
       }
       return new Response('{}', { status: 404 });
     });

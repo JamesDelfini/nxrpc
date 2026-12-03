@@ -176,6 +176,8 @@ export async function createAppRuntime(
       polling: pollingSnapshot.polling,
       gracePeriodSec: pollingSnapshot.gracePeriodSec,
       fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
+      nxapiAuthClientId: authSnapshot.nxapiAuthClientId,
+      zncaConsentAccepted: authSnapshot.zncaConsentAccepted,
       discordClientId: discordController.getClientIdOverride(),
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
@@ -320,6 +322,16 @@ export async function createAppRuntime(
   });
   host.handleIpc(IPC_CHANNELS.SET_F_PROVIDER_URL, async (_event, url) => {
     await authController.setFProviderUrl(typeof url === 'string' || url === null ? url : null);
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SET_NXAPI_AUTH_CLIENT_ID, async (_event, clientId) => {
+    await authController.setNxapiAuthClientId(
+      typeof clientId === 'string' || clientId === null ? clientId : null,
+    );
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SET_ZNCA_CONSENT, async (_event, accepted) => {
+    await authController.setZncaConsentAccepted(Boolean(accepted));
     return getState();
   });
   host.handleIpc(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, async (_event, clientId) => {

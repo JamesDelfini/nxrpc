@@ -85,7 +85,7 @@ export interface PollingController {
 }
 
 /**
- * Coordinates adaptive `/v3/Friend/List` polling, jittered exponential backoff,
+ * Coordinates adaptive `/v4/Friend/List` polling, jittered exponential backoff,
  * Target Profile Presence Snapshot evaluation, and Play Session / Grace Period scheduling.
  */
 export function createPollingController(deps: PollingControllerDeps): PollingController {
@@ -340,11 +340,15 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
       if (!credential) return null;
     }
 
+    const zncaContext = deps.authController.getZncaContext();
+    const language = deps.authController.getSnapshot().auth.watcherAccount?.language ?? null;
+
     try {
       return await fetchSanitizedFriendList(
-        deps.fetchFn,
+        zncaContext,
         credential.coralAccessToken,
         credential.nsoVersion,
+        language,
         deps.host.now(),
       );
     } catch (error) {
@@ -354,9 +358,10 @@ export function createPollingController(deps: PollingControllerDeps): PollingCon
         const freshCredential = deps.authController.getCoralCredential();
         if (!freshCredential) return null;
         return await fetchSanitizedFriendList(
-          deps.fetchFn,
+          deps.authController.getZncaContext(),
           freshCredential.coralAccessToken,
           freshCredential.nsoVersion,
+          deps.authController.getSnapshot().auth.watcherAccount?.language ?? null,
           deps.host.now(),
         );
       }

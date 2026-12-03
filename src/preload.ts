@@ -18,6 +18,10 @@ const nxrpcApi: NxrpcApi = {
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.SIGN_OUT) as Promise<AppShellState>,
   setFProviderUrl: (url: string | null) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_F_PROVIDER_URL, url) as Promise<AppShellState>,
+  setNxapiAuthClientId: (clientId: string | null) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_NXAPI_AUTH_CLIENT_ID, clientId) as Promise<AppShellState>,
+  setZncaConsentAccepted: (accepted: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_ZNCA_CONSENT, accepted) as Promise<AppShellState>,
   setDiscordClientId: (clientId: string | null) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, clientId) as Promise<AppShellState>,
   setGracePeriodSec: (seconds: number) =>

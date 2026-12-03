@@ -9,6 +9,8 @@ export const MAX_GRACE_PERIOD_SEC = 3600;
 
 export interface PersistedAppConfig {
   fProviderCustomUrl: string | null;
+  nxapiAuthClientId?: string | null;
+  zncaConsentAccepted?: boolean;
   targetNsaId: string | null;
   gracePeriodSec: number;
   discordClientId?: string | null;
@@ -46,6 +48,11 @@ export function normalizeDiscordClientId(value: unknown): string | null {
   return trimmed;
 }
 
+/** Validates and normalizes an optional nxapi-auth OAuth 2.0 Client ID. */
+export function normalizeNxapiAuthClientId(value: unknown): string | null {
+  return normalizeDiscordClientId(value);
+}
+
 /** Validates and clamps configurable Grace Period duration in seconds (0..3600, default 180). */
 export function normalizeGracePeriodSec(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -73,6 +80,8 @@ export class SettingsStore {
       const parsed = JSON.parse(raw) as Partial<PersistedAppConfig>;
       return {
         fProviderCustomUrl: safeNormalizeCustomFProviderUrl(parsed?.fProviderCustomUrl ?? null),
+        nxapiAuthClientId: normalizeNxapiAuthClientId(parsed?.nxapiAuthClientId),
+        zncaConsentAccepted: asBooleanOrDefault(parsed?.zncaConsentAccepted, false),
         targetNsaId: asNonEmptyStringOrNull(parsed?.targetNsaId),
         gracePeriodSec: normalizeGracePeriodSec(parsed?.gracePeriodSec),
         discordClientId: normalizeDiscordClientId(parsed?.discordClientId),
@@ -84,6 +93,8 @@ export class SettingsStore {
     } catch {
       return {
         fProviderCustomUrl: null,
+        nxapiAuthClientId: null,
+        zncaConsentAccepted: false,
         targetNsaId: null,
         gracePeriodSec: DEFAULT_GRACE_PERIOD_SEC,
         discordClientId: null,
@@ -100,6 +111,13 @@ export class SettingsStore {
       fProviderCustomUrl: config.fProviderCustomUrl,
       targetNsaId: config.targetNsaId,
     };
+    const nxapiAuthClientId = normalizeNxapiAuthClientId(config.nxapiAuthClientId);
+    if (nxapiAuthClientId !== null) {
+      serialized.nxapiAuthClientId = nxapiAuthClientId;
+    }
+    if (config.zncaConsentAccepted === true) {
+      serialized.zncaConsentAccepted = true;
+    }
     const gracePeriodSec = normalizeGracePeriodSec(config.gracePeriodSec);
     if (gracePeriodSec !== DEFAULT_GRACE_PERIOD_SEC) {
       serialized.gracePeriodSec = gracePeriodSec;
@@ -131,6 +149,14 @@ export class SettingsStore {
           patch.fProviderCustomUrl !== undefined
             ? patch.fProviderCustomUrl
             : current.fProviderCustomUrl,
+        nxapiAuthClientId:
+          patch.nxapiAuthClientId !== undefined
+            ? normalizeNxapiAuthClientId(patch.nxapiAuthClientId)
+            : (current.nxapiAuthClientId ?? null),
+        zncaConsentAccepted:
+          patch.zncaConsentAccepted !== undefined
+            ? Boolean(patch.zncaConsentAccepted)
+            : Boolean(current.zncaConsentAccepted),
         targetNsaId:
           patch.targetNsaId !== undefined ? asNonEmptyStringOrNull(patch.targetNsaId) : current.targetNsaId,
         gracePeriodSec:

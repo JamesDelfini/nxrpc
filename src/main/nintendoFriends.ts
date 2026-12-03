@@ -5,9 +5,15 @@ import type {
   SanitizedFriendEntry,
   SanitizedFriendGame,
 } from '../shared/types';
-import { DEFAULT_NSO_VERSION } from './nintendoAuth';
+import { DEFAULT_NSO_VERSION } from '../shared/constants';
+import {
+  encryptZncaCoralRequest,
+  postCoralEncryptedJson,
+  ZncaApiError,
+  type ZncaRequestContext,
+} from './nintendoZncaClient';
 
-const CORAL_FRIEND_LIST_URL = 'https://api-lp1.znc.srv.nintendo.net/v3/Friend/List';
+const CORAL_FRIEND_LIST_URL = 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List';
 const VALID_ONLINE_STATES = new Set<OnlinePresenceState>(['PLAYING', 'ONLINE', 'INACTIVE', 'OFFLINE']);
 
 export type FriendListErrorKind =
@@ -78,8 +84,8 @@ function parseOnlineState(value: unknown): OnlinePresenceState {
 }
 
 function parseConsolePlatform(value: unknown): ConsolePlatform | null {
-  if (value === 'Switch 2') return 'Switch 2';
-  if (value === 'Switch' || value === 'NX') return 'Switch';
+  if (value === 2 || value === 'Switch 2' || value === 'OUNCE') return 'Switch 2';
+  if (value === 1 || value === 'Switch' || value === 'NX') return 'Switch';
   return null;
 }
 
@@ -106,7 +112,7 @@ function sanitizeFriendGame(rawGame: unknown): SanitizedFriendGame | null {
 
 /**
  * Strips `totalPlayTime`, `firstPlayedAt`, and all non-allowlisted fields immediately during
- * Coral `/v3/Friend/List` response parsing before creating any friend entry or `Presence Snapshot`.
+ * Coral `/v4/Friend/List` response parsing before creating any friend entry or `Presence Snapshot`.
  */
 export function sanitizeFriendListPayload(rawPayload: unknown): SanitizedFriendEntry[] {
   if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
@@ -166,28 +172,50 @@ export function toPresenceSnapshot(entry: SanitizedFriendEntry, syncedAtMs: numb
   };
 }
 
-/** Fetches the Watcher Account's friend list from Coral `/v3/Friend/List` and sanitizes immediately. */
+/** Fetches the Watcher Account's friend list from Coral `/v4/Friend/List` (encrypted binary) and sanitizes immediately. */
 export async function fetchSanitizedFriendList(
-  fetchFn: typeof globalThis.fetch,
+  zncaContext: ZncaRequestContext,
   coralAccessToken: string,
   nsoVersion?: string | null,
+  language?: string | null,
   nowMs: number = Date.now(),
 ): Promise<SanitizedFriendEntry[]> {
   const version = nsoVersion && nsoVersion.length > 0 ? nsoVersion : DEFAULT_NSO_VERSION;
-  let response: Response;
+  let httpStatus: number;
+  let retryAfterHeader: string | null = null;
+  let data: Record<string, unknown>;
+
   try {
-    response = await fetchFn(CORAL_FRIEND_LIST_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${coralAccessToken}`,
-        'X-Platform': 'Android',
-        'X-ProductVersion': version,
-        'User-Agent': `com.nintendo.znca/${version} (Android/11)`,
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify({}),
+    const encryptedBody = await encryptZncaCoralRequest(zncaContext, {
+      coralUrl: CORAL_FRIEND_LIST_URL,
+      coralToken: coralAccessToken,
+      data: '{"parameter":{}}',
+      nsoVersion: version,
     });
+    const coralRes = await postCoralEncryptedJson(zncaContext, {
+      coralUrl: CORAL_FRIEND_LIST_URL,
+      coralToken: coralAccessToken,
+      bodyBytes: encryptedBody,
+      nsoVersion: version,
+      language: language ?? 'en-US',
+    });
+    httpStatus = coralRes.httpStatus;
+    retryAfterHeader = coralRes.retryAfterHeader;
+    data = coralRes.payload ?? {};
   } catch (error) {
+    if (error instanceof ZncaApiError) {
+      if (error.code === 'consent_required' || error.code === 'missing_client_id') {
+        throw new CoralFriendListError('f_provider_unavailable', error.message, {
+          statusCode: null,
+          isBackoffEligible: false,
+        });
+      }
+      throw new CoralFriendListError('transient', error.message, {
+        statusCode: null,
+        retryAfterMs: null,
+        isBackoffEligible: true,
+      });
+    }
     throw new CoralFriendListError(
       'transient',
       `Failed to fetch friend list: ${error instanceof Error ? error.message : 'Network error'}`,
@@ -195,56 +223,47 @@ export async function fetchSanitizedFriendList(
     );
   }
 
-  if (response.status === 401) {
+  if (httpStatus === 401) {
     throw new CoralFriendListError('coral_token_expired', 'Coral access token expired (HTTP 401).', {
       statusCode: 401,
       isBackoffEligible: false,
     });
   }
 
-  let data: Record<string, unknown> = {};
-  try {
-    const parsed = (await response.json()) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      data = parsed as Record<string, unknown>;
-    }
-  } catch {
-    data = {};
-  }
-
   const coralStatus = data.status;
   if (coralStatus === 9404) {
     throw new CoralFriendListError('coral_token_expired', 'Coral access token expired (status 9404).', {
-      statusCode: response.status,
+      statusCode: httpStatus,
       isBackoffEligible: false,
     });
   }
 
-  if (response.ok && typeof coralStatus === 'number' && coralStatus !== 0) {
+  const ok = httpStatus >= 200 && httpStatus < 300;
+  if (ok && typeof coralStatus === 'number' && coralStatus !== 0) {
     throw new CoralFriendListError(
       'f_provider_unavailable',
       `Polling paused: NSO app version mismatch or f-provider attestation error (Coral status ${coralStatus}). Your session_token is preserved — verify your f-provider settings and retry.`,
       {
-        statusCode: response.status,
+        statusCode: httpStatus,
         isBackoffEligible: false,
       },
     );
   }
 
   const isRateLimitedOrServerError =
-    response.status === 429 || (response.status >= 500 && response.status <= 599);
+    httpStatus === 429 || (httpStatus >= 500 && httpStatus <= 599);
 
-  if (!response.ok || (typeof coralStatus === 'number' && coralStatus !== 0)) {
+  if (!ok || (typeof coralStatus === 'number' && coralStatus !== 0)) {
     const retryAfterMs = isRateLimitedOrServerError
-      ? parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null, nowMs)
+      ? parseRetryAfterMs(retryAfterHeader, nowMs)
       : null;
     throw new CoralFriendListError(
       'transient',
-      `Coral /v3/Friend/List failed (HTTP ${response.status}, status ${String(coralStatus ?? 'unknown')}).`,
+      `Coral /v4/Friend/List failed (HTTP ${httpStatus}, status ${String(coralStatus ?? 'unknown')}).`,
       {
-        statusCode: response.status,
+        statusCode: httpStatus,
         retryAfterMs,
-        isBackoffEligible: isRateLimitedOrServerError || !response.ok,
+        isBackoffEligible: isRateLimitedOrServerError || !ok,
       },
     );
   }

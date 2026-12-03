@@ -1,5 +1,6 @@
 temp/
 .scratch/
+.DS_Store
 node_modules/
 out/
 .vite/
