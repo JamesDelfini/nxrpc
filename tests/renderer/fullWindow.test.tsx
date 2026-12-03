@@ -166,10 +166,6 @@ describe('Full Window shell via window.nxrpc seam', () => {
         large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
         large_text: 'Mario Kart World',
       };
-      if (settings.showConsoleBadge) {
-        assets.small_image = 'badge_switch_2';
-        assets.small_text = 'Nintendo Switch 2';
-      }
       const base: Record<string, unknown> = {
         type: 0,
         status_display_type: 2,
@@ -179,6 +175,9 @@ describe('Full Window shell via window.nxrpc seam', () => {
       };
       if (settings.showSysDescription) {
         base.state = 'Online Knockout Tour · 24 Players';
+      }
+      if (settings.showGithubButton) {
+        base.buttons = [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }];
       }
       return mode === 'discord_offline' ? { queuedForDiscordReconnect: base } : base;
     };
@@ -232,7 +231,7 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"type": 0');
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"status_display_type": 2');
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"state": "Online Knockout Tour · 24 Players"');
-    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"small_image": "badge_switch_2"');
+    expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('"https://github.com/JamesDelfini/nxrpc"');
 
     // Toggle Show sysDescription OFF in Popover -> updates BOTH Popover card and Full Window card + Raw RPC Payload
     await user.click(popoverScope.getByRole('switch', { name: 'Show sysDescription' }));
@@ -240,11 +239,11 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(fullScope.getByRole('switch', { name: 'Show sysDescription' })).toHaveAttribute('aria-checked', 'false');
     expect(fullScope.getByTestId('raw-rpc-payload').textContent).not.toContain('"state"');
 
-    // Toggle Console Generation Badge OFF in Full Window -> updates BOTH views and removes small_image from Raw RPC Payload
-    await user.click(fullScope.getByRole('switch', { name: 'Console Generation Badge' }));
-    expect(popoverScope.getByRole('switch', { name: 'Console Generation Badge' })).toHaveAttribute('aria-checked', 'false');
-    expect(popoverScope.queryByText('S2')).not.toBeInTheDocument();
-    expect(fullScope.getByTestId('raw-rpc-payload').textContent).not.toContain('small_image');
+    // Toggle Show GitHub Button OFF in Full Window -> updates BOTH views and removes buttons from Raw RPC Payload
+    await user.click(fullScope.getByRole('switch', { name: 'Show GitHub Button' }));
+    expect(popoverScope.getByRole('switch', { name: 'Show GitHub Button' })).toHaveAttribute('aria-checked', 'false');
+    expect(popoverScope.queryByRole('link', { name: 'Get nxrpc' })).not.toBeInTheDocument();
+    expect(fullScope.getByTestId('raw-rpc-payload').textContent).not.toContain('"buttons"');
 
     // Toggle Publish to Discord OFF in Popover -> both views show Paused and Raw RPC Payload becomes null
     await user.click(popoverScope.getByRole('switch', { name: 'Publish to Discord' }));
@@ -271,7 +270,8 @@ describe('Full Window shell via window.nxrpc seam', () => {
         publish({
           ...nextBase,
           settings: curr.settings,
-          discordClientId: curr.discordClientId,
+          discordSwitchClientId: curr.discordSwitchClientId,
+          discordSwitch2ClientId: curr.discordSwitch2ClientId,
           preview: {
             ...nextBase.preview,
             outgoingDiscordPayload: buildPayloadForState(mode, curr.settings),
@@ -287,25 +287,28 @@ describe('Full Window shell via window.nxrpc seam', () => {
 
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('null // No activity published to Discord');
 
-    // Configure Custom Discord Client ID and reset to bundled default
-    const clientIdInput = fullScope.getByLabelText(/Custom Discord Client ID/i);
-    await user.type(clientIdInput, '987654321098765432');
-    await user.click(fullScope.getByRole('button', { name: /Save Client ID/i }));
-    expect(api.setDiscordClientId).toHaveBeenCalledWith('987654321098765432');
-    expect(fullScope.getByText(/Using custom Discord Client ID: 987654321098765432/i)).toBeInTheDocument();
+    // Configure Switch & Switch 2 Discord Client IDs and clear them cleanly
+    expect(fullScope.getByTestId('discord-client-id-notice')).toBeInTheDocument();
+    const sw1Input = fullScope.getByLabelText(/Nintendo Switch Discord Client ID/i);
+    await user.type(sw1Input, '987654321098765432');
+    await user.click(fullScope.getByRole('button', { name: /Save Switch ID/i }));
+    expect(api.setDiscordSwitchClientId).toHaveBeenCalledWith('987654321098765432');
+    expect(fullScope.getByText(/Using Nintendo Switch Discord Client ID: 987654321098765432/i)).toBeInTheDocument();
+    expect(fullScope.queryByTestId('discord-client-id-notice')).not.toBeInTheDocument();
 
-    const useDefaultBtns = fullScope.getAllByRole('button', { name: /Use Default/i });
-    await user.click(useDefaultBtns.at(-1)!);
-    expect(api.setDiscordClientId).toHaveBeenCalledWith(null);
+    const clearBtns = fullScope.getAllByRole('button', { name: /^Clear$/i });
+    await user.click(clearBtns.at(-1)!);
+    expect(api.setDiscordSwitchClientId).toHaveBeenCalledWith(null);
   });
 
-  it('renders and saves all macOS Full Window Settings (Show in Dock, Launch at Login, Grace Period, Custom f-Provider URL, Custom Discord Client ID) without exposing system toggles in Popover', async () => {
+  it('renders and saves all macOS Full Window Settings (Show in Dock, Launch at Login, Grace Period, Custom f-Provider URL, Switch & Switch 2 Discord Client IDs) without exposing system toggles in Popover', async () => {
     const user = userEvent.setup();
     const { api } = installNxrpcBridge(
       makeAppShellState('live', {
         fProviderCustomUrl: null,
         gracePeriodSec: 180,
-        discordClientId: null,
+        discordSwitchClientId: null,
+        discordSwitch2ClientId: null,
       }),
     );
 
@@ -357,9 +360,17 @@ describe('Full Window shell via window.nxrpc seam', () => {
     await user.click(fullScope.getByRole('button', { name: /Save Grace Period/i }));
     expect(api.setGracePeriodSec).toHaveBeenCalledWith(240);
 
-    const clientIdInput = fullScope.getByLabelText(/Custom Discord Client ID/i);
-    await user.type(clientIdInput, '123456789012345678');
-    await user.click(fullScope.getByRole('button', { name: /Save Client ID/i }));
-    expect(api.setDiscordClientId).toHaveBeenCalledWith('123456789012345678');
+    const sw1Input = fullScope.getByLabelText(/Nintendo Switch Discord Client ID/i);
+    await user.type(sw1Input, '123456789012345678');
+    await user.click(fullScope.getByRole('button', { name: /Save Switch ID/i }));
+    expect(api.setDiscordSwitchClientId).toHaveBeenCalledWith('123456789012345678');
+
+    const sw2Input = fullScope.getByLabelText(/Nintendo Switch 2 Discord Client ID/i);
+    await user.type(sw2Input, '234567890123456789');
+    await user.click(fullScope.getByRole('button', { name: /Save Switch 2 ID/i }));
+    expect(api.setDiscordSwitch2ClientId).toHaveBeenCalledWith('234567890123456789');
+
+    const githubLink = fullScope.getByRole('link', { name: /GitHub/i });
+    expect(githubLink).toHaveAttribute('href', 'https://github.com/JamesDelfini/nxrpc');
   });
 });

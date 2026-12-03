@@ -72,7 +72,10 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       discordOnline: true,
     });
     tempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
+    seedAuthenticatedVault(harness.dataDir, {
+      targetNsaId: 'nsa-target',
+      discordSwitchClientId: '111111111111111111',
+    });
 
     const runtime = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -90,8 +93,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
           state: 'Online Knockout Tour · 24 Players',
           largeImageKey: exact256Uri,
           largeImageText: 'Mario Kart World',
-          smallImageKey: 'badge_switch_2',
-          smallImageText: 'Nintendo Switch 2',
+          buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
           startTimestampSec: Math.floor(t0 / 1000),
         },
       },
@@ -105,15 +107,14 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       assets: {
         large_image: exact256Uri,
         large_text: 'Mario Kart World',
-        small_image: 'badge_switch_2',
-        small_text: 'Nintendo Switch 2',
       },
+      buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
     });
 
-    // Toggling Show sysDescription and Console Generation Badge off re-publishes without state/small_image
+    // Toggling Show sysDescription and Show GitHub Button off re-publishes without state/buttons
     const toggledOff = await harness.invoke(IPC_CHANNELS.UPDATE_SETTINGS, {
       showSysDescription: false,
-      showConsoleBadge: false,
+      showGithubButton: false,
     });
     expect(harness.discordEvents.at(-1)).toEqual({
       type: 'set',
@@ -138,7 +139,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     // Turn toggles back on, and verify >256-char imageUri on Switch 2 falls back to switch2_default
     await harness.invoke(IPC_CHANNELS.UPDATE_SETTINGS, {
       showSysDescription: true,
-      showConsoleBadge: true,
+      showGithubButton: true,
     });
     currentPresence = {
       state: 'PLAYING',
@@ -161,8 +162,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
         details: 'Mario Kart World',
         largeImageKey: 'switch2_default',
         largeImageText: 'Mario Kart World',
-        smallImageKey: 'badge_switch_2',
-        smallImageText: 'Nintendo Switch 2',
+        buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
         startTimestampSec: Math.floor(t0 / 1000),
       },
     });
@@ -174,12 +174,11 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       assets: {
         large_image: 'switch2_default',
         large_text: 'Mario Kart World',
-        small_image: 'badge_switch_2',
-        small_text: 'Nintendo Switch 2',
       },
+      buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
     });
 
-    // Non-https imageUri on Switch 1 falls back to switch_default and maps Switch 1 small_image/small_text
+    // Non-https imageUri on Switch 1 falls back to switch_default
     currentPresence = {
       state: 'PLAYING',
       updatedAt: 1700000020,
@@ -202,8 +201,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
         state: 'Turf War',
         largeImageKey: 'switch_default',
         largeImageText: 'Splatoon 3',
-        smallImageKey: 'badge_switch',
-        smallImageText: 'Nintendo Switch',
+        buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
         startTimestampSec: Math.floor(Date.now() / 1000),
       },
     });
@@ -258,7 +256,10 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       discordOnline: false,
     });
     tempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
+    seedAuthenticatedVault(harness.dataDir, {
+      targetNsaId: 'nsa-target',
+      discordSwitchClientId: '111111111111111111',
+    });
 
     const runtime = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -283,9 +284,8 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
         assets: {
           large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
           large_text: 'Mario Kart World',
-          small_image: 'badge_switch_2',
-          small_text: 'Nintendo Switch 2',
         },
+        buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
       },
     });
 
@@ -409,7 +409,10 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       discordOnline: true,
     });
     tempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
+    seedAuthenticatedVault(harness.dataDir, {
+      targetNsaId: 'nsa-target',
+      discordSwitchClientId: '111111111111111111',
+    });
 
     const runtime = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -506,11 +509,12 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     expect(harness.discordEvents.slice(pauseWhenIdleCount)).toEqual([{ type: 'clear' }]);
   });
 
-  it('uses bundled default Discord Client ID, persists custom override across restart, reconnects immediately with preserved startedAt, and reverts to default', async () => {
+  it('stays disconnected until a Discord Client ID is set, cross-falls back when only one hardware ID is configured, auto-switches between Switch and Switch 2 IDs preserving startedAt, persists across restart, and disconnects when cleared', async () => {
     vi.useFakeTimers();
     const t0 = 1_700_000_000_000;
     vi.setSystemTime(t0);
 
+    let currentPlatform: 1 | 2 = 2;
     const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       const zncaRes = handleZncaV4TestRequest(url, init);
@@ -528,7 +532,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
                   state: 'PLAYING',
                   updatedAt: 1700000000,
                   logoutAt: 0,
-                  platform: 'Switch 2',
+                  platform: currentPlatform,
                   game: {
                     name: 'Mario Kart World',
                     shopUri: 'https://ec.nintendo.com/title_detail/mkw',
@@ -558,17 +562,18 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       discordTransport: harness.discordTransport,
     }))!;
 
-    expect(runtime1.getState().discordClientId).toBeNull();
-    expect(harness.connectCalls).toEqual(['1348593621048320000']);
-    expect(harness.getConnectedClientId()).toBe('1348593621048320000');
+    // 1. Neither hardware Discord Client ID configured -> does not attempt connection
+    expect(runtime1.getState().discordSwitchClientId).toBeNull();
+    expect(runtime1.getState().discordSwitch2ClientId).toBeNull();
+    expect(harness.connectCalls).toEqual([]);
+    expect(harness.getConnectedClientId()).toBeNull();
 
-    // Override Discord Client ID in Settings -> disconnects old client, reconnects with custom ID, preserves startedAt
+    // 2. Configure Switch 1 ID -> connects and cross-falls back for Switch 2 play session
     await vi.advanceTimersByTimeAsync(20_000);
-    const overridden = await harness.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, ' 987654321098765432 ');
-    expect(overridden.discordClientId).toBe('987654321098765432');
-    expect(harness.disconnectCalls).toHaveLength(1);
-    expect(harness.connectCalls.at(-1)).toBe('987654321098765432');
-    expect(harness.getConnectedClientId()).toBe('987654321098765432');
+    const withSw1 = await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, ' 111111111111111111 ');
+    expect(withSw1.discordSwitchClientId).toBe('111111111111111111');
+    expect(harness.connectCalls).toEqual(['111111111111111111']);
+    expect(harness.getConnectedClientId()).toBe('111111111111111111');
     expect(harness.discordEvents.at(-1)).toEqual({
       type: 'set',
       activity: expect.objectContaining({
@@ -577,7 +582,20 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       }),
     });
 
-    // Simulate restart -> restores custom Discord Client ID from settings.json
+    // 3. Configure Switch 2 ID -> switches IPC connection to Switch 2 app immediately preserving startedAt
+    const withSw2 = await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, '222222222222222222');
+    expect(withSw2.discordSwitch2ClientId).toBe('222222222222222222');
+    expect(harness.connectCalls.at(-1)).toBe('222222222222222222');
+    expect(harness.getConnectedClientId()).toBe('222222222222222222');
+
+    // 4. Target Profile switches to Nintendo Switch (platform 1) -> auto-switches IPC to Switch 1 ID
+    currentPlatform = 1;
+    await harness.invoke(IPC_CHANNELS.POLL_NOW);
+    expect(harness.connectCalls.at(-1)).toBe('111111111111111111');
+    expect(harness.getConnectedClientId()).toBe('111111111111111111');
+
+    // 5. Restart restores both IDs from settings.json and uses Switch 2 ID when playing on Switch 2
+    currentPlatform = 2;
     runtime1.quit();
     const runtime2 = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -587,14 +605,17 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     }))!;
     activeRuntimes.push(runtime2);
 
-    expect(runtime2.getState().discordClientId).toBe('987654321098765432');
-    expect(harness.connectCalls.at(-1)).toBe('987654321098765432');
+    expect(runtime2.getState().discordSwitchClientId).toBe('111111111111111111');
+    expect(runtime2.getState().discordSwitch2ClientId).toBe('222222222222222222');
+    expect(harness.getConnectedClientId()).toBe('222222222222222222');
     expect(runtime2.getState().preview.startedAtEpochMs).toBe(t0);
 
-    // Clearing custom override reverts to bundled default Discord Client ID
-    const reverted = await harness.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, null);
-    expect(reverted.discordClientId).toBeNull();
-    expect(harness.connectCalls.at(-1)).toBe('1348593621048320000');
-    expect(harness.getConnectedClientId()).toBe('1348593621048320000');
+    // 6. Clearing both disconnects cleanly without reconnecting
+    await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, null);
+    expect(harness.getConnectedClientId()).toBe('111111111111111111');
+    const clearedAll = await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, null);
+    expect(clearedAll.discordSwitchClientId).toBeNull();
+    expect(clearedAll.discordSwitch2ClientId).toBeNull();
+    expect(harness.getConnectedClientId()).toBeNull();
   });
 });

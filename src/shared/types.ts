@@ -57,7 +57,7 @@ export interface FriendPickerState {
 export interface ActivityToggleSettings {
   publishRpc: boolean;
   showSysDescription: boolean;
-  showConsoleBadge: boolean;
+  showGithubButton: boolean;
   showInDock: boolean;
   launchAtLogin: boolean;
 }
@@ -130,7 +130,8 @@ export interface AppShellState {
   fProviderCustomUrl: string | null;
   nxapiAuthClientId: string | null;
   zncaConsentAccepted: boolean;
-  discordClientId: string | null;
+  discordSwitchClientId: string | null;
+  discordSwitch2ClientId: string | null;
   popoverVisible: boolean;
   fullWindowVisible: boolean;
 }

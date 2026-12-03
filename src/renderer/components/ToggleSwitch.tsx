@@ -27,7 +27,7 @@ export function ToggleSwitch({ label, checked, onToggle }: ToggleSwitchProps) {
 const ACTIVITY_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: string }> = [
   { key: 'publishRpc', label: 'Publish to Discord' },
   { key: 'showSysDescription', label: 'Show sysDescription' },
-  { key: 'showConsoleBadge', label: 'Console Generation Badge' },
+  { key: 'showGithubButton', label: 'Show GitHub Button' },
 ];
 
 const SYSTEM_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: string }> = [

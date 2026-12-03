@@ -217,7 +217,10 @@ describe('createAppRuntime', () => {
       fetchImpl: mockFetch,
     });
     createdTempDirs.push(harness.dataDir);
-    seedAuthenticatedVault(harness.dataDir, { targetNsaId: 'nsa-target' });
+    seedAuthenticatedVault(harness.dataDir, {
+      targetNsaId: 'nsa-target',
+      discordSwitchClientId: '111111111111111111',
+    });
 
     await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -237,9 +240,8 @@ describe('createAppRuntime', () => {
       assets: {
         large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
         large_text: 'Mario Kart World',
-        small_image: 'badge_switch_2',
-        small_text: 'Nintendo Switch 2',
       },
+      buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
     });
     expect(JSON.stringify(initial)).not.toContain('totalPlayTime');
     expect(JSON.stringify(initial)).not.toContain('firstPlayedAt');
@@ -261,7 +263,7 @@ describe('createAppRuntime', () => {
     const resumed = await harness.invoke<AppShellState>(IPC_CHANNELS.UPDATE_SETTINGS, {
       publishRpc: true,
       showSysDescription: false,
-      showConsoleBadge: false,
+      showGithubButton: false,
     });
     expect(resumed.preview.mode).toBe('live');
     expect(resumed.preview.outgoingDiscordPayload).toEqual({

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DEFAULT_DISCORD_CLIENT_ID } from '../shared/constants';
+import { NXRPC_REPO_URL } from '../shared/constants';
 import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
 import { FriendPickerPanel } from './components/FriendPickerPanel';
@@ -22,7 +22,8 @@ interface FullWindowViewProps {
   onSetFProviderUrl: (url: string | null) => void;
   onSetNxapiAuthClientId: (clientId: string | null) => void;
   onSetZncaConsentAccepted: (accepted: boolean) => void;
-  onSetDiscordClientId: (clientId: string | null) => void;
+  onSetDiscordSwitchClientId: (clientId: string | null) => void;
+  onSetDiscordSwitch2ClientId: (clientId: string | null) => void;
   onSetGracePeriodSec: (seconds: number) => void;
   onRefreshFriends: () => void;
   onSelectTargetProfile: (nsaId: string) => void;
@@ -41,7 +42,8 @@ export function FullWindowView({
   onSetFProviderUrl,
   onSetNxapiAuthClientId,
   onSetZncaConsentAccepted,
-  onSetDiscordClientId,
+  onSetDiscordSwitchClientId,
+  onSetDiscordSwitch2ClientId,
   onSetGracePeriodSec,
   onRefreshFriends,
   onSelectTargetProfile,
@@ -58,8 +60,10 @@ export function FullWindowView({
     fProviderCustomUrl,
     nxapiAuthClientId,
     zncaConsentAccepted,
-    discordClientId,
+    discordSwitchClientId,
+    discordSwitch2ClientId,
   } = shellState;
+  const hasAnyDiscordClientId = Boolean(discordSwitchClientId || discordSwitch2ClientId);
   const presentation = getPreviewPresentation(preview, nowMs);
   const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
   const isAuthenticated = auth.status === 'authenticated';
@@ -83,11 +87,21 @@ export function FullWindowView({
             </div>
           </div>
         </div>
-        {isAuthenticated ? (
-          <button type="button" className="footer-btn" onClick={onPollNow}>
-            ↻ Poll Now
-          </button>
-        ) : null}
+        <div className="fw-header-actions">
+          <a
+            href={NXRPC_REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="footer-btn fw-github-link"
+          >
+            GitHub ↗
+          </a>
+          {isAuthenticated ? (
+            <button type="button" className="footer-btn" onClick={onPollNow}>
+              ↻ Poll Now
+            </button>
+          ) : null}
+        </div>
       </header>
 
       <main className="fw-main">
@@ -112,6 +126,13 @@ export function FullWindowView({
             </div>
 
             <DiscordActivityCard preview={preview} settings={settings} nowMs={nowMs} />
+
+            {!hasAnyDiscordClientId ? (
+              <div className="fw-alert warning" data-testid="discord-client-id-notice">
+                Set a Nintendo Switch or Nintendo Switch 2 Discord Client ID in Settings below to
+                publish Rich Presence to Discord.
+              </div>
+            ) : null}
 
             {(polling.status === 'backoff' || polling.status === 'paused') && polling.errorMessage ? (
               <div className="fw-alert warning fw-polling-alert" role="alert" data-testid="polling-status-banner">
@@ -168,6 +189,7 @@ export function FullWindowView({
             inputType="text"
             placeholder="Paste Public Client ID from nxapi-auth.fancy.org.uk"
             submitLabel="Save nxapi-auth ID"
+            clearLabel="Clear"
             value={nxapiAuthClientId}
             activeHint={(val) => `Using nxapi-auth Public Client ID: ${val}`}
             defaultHint="Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here (or set NXAPI_AUTH_CLIENT_ID)."
@@ -189,16 +211,30 @@ export function FullWindowView({
             onSaveGracePeriodSec={onSetGracePeriodSec}
           />
           <OptionalSettingForm
-            inputId="discord-client-id"
-            label="Custom Discord Client ID (optional)"
+            inputId="discord-switch-client-id"
+            label="Nintendo Switch Discord Client ID (optional)"
             inputType="text"
             inputMode="numeric"
-            placeholder={DEFAULT_DISCORD_CLIENT_ID}
-            submitLabel="Save Client ID"
-            value={discordClientId}
-            activeHint={(val) => `Using custom Discord Client ID: ${val}`}
-            defaultHint={`Default: bundled nxrpc Client ID (${DEFAULT_DISCORD_CLIENT_ID}) with Switch / Switch 2 fallback assets.`}
-            onSave={onSetDiscordClientId}
+            placeholder="Discord Application ID named Nintendo Switch"
+            submitLabel="Save Switch ID"
+            clearLabel="Clear"
+            value={discordSwitchClientId}
+            activeHint={(val) => `Using Nintendo Switch Discord Client ID: ${val}`}
+            defaultHint="Create a Discord App named 'Nintendo Switch' at discord.com/developers/applications and paste its Application ID here."
+            onSave={onSetDiscordSwitchClientId}
+          />
+          <OptionalSettingForm
+            inputId="discord-switch2-client-id"
+            label="Nintendo Switch 2 Discord Client ID (optional)"
+            inputType="text"
+            inputMode="numeric"
+            placeholder="Discord Application ID named Nintendo Switch 2"
+            submitLabel="Save Switch 2 ID"
+            clearLabel="Clear"
+            value={discordSwitch2ClientId}
+            activeHint={(val) => `Using Nintendo Switch 2 Discord Client ID: ${val}`}
+            defaultHint="Optional separate Discord App named 'Nintendo Switch 2' (falls back to Nintendo Switch ID if blank)."
+            onSave={onSetDiscordSwitch2ClientId}
           />
           {isAuthenticated && auth.errorMessage ? (
             <div className="fw-alert error" role="alert">

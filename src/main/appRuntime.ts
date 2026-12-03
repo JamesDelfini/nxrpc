@@ -60,7 +60,7 @@ export async function createAppRuntime(
   let settings: ActivityToggleSettings = {
     publishRpc: true,
     showSysDescription: persistedConfig.showSysDescription ?? true,
-    showConsoleBadge: persistedConfig.showConsoleBadge ?? true,
+    showGithubButton: persistedConfig.showGithubButton ?? true,
     showInDock: persistedConfig.showInDock ?? false,
     launchAtLogin: persistedConfig.launchAtLogin ?? false,
   };
@@ -161,12 +161,16 @@ export async function createAppRuntime(
   });
 
   await authController.init();
-  await discordController.init(persistedConfig.discordClientId ?? null);
+  await discordController.init({
+    switchClientId: persistedConfig.discordSwitchClientId ?? null,
+    switch2ClientId: persistedConfig.discordSwitch2ClientId ?? null,
+  });
   await pollingController.init(persistedConfig);
 
   getState = (): AppShellState => {
     const authSnapshot = authController.getSnapshot();
     const pollingSnapshot = pollingController.getSnapshot();
+    const discordIds = discordController.getClientIds();
     return {
       preview: toPresencePreviewState(pollingSnapshot.previewBase, settings),
       settings: { ...settings },
@@ -178,7 +182,8 @@ export async function createAppRuntime(
       fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
       nxapiAuthClientId: authSnapshot.nxapiAuthClientId,
       zncaConsentAccepted: authSnapshot.zncaConsentAccepted,
-      discordClientId: discordController.getClientIdOverride(),
+      discordSwitchClientId: discordIds.switchClientId,
+      discordSwitch2ClientId: discordIds.switch2ClientId,
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
     };
@@ -235,13 +240,13 @@ export async function createAppRuntime(
     const prevShowInDock = settings.showInDock;
     const prevLaunchAtLogin = settings.launchAtLogin;
     const prevShowSysDescription = settings.showSysDescription;
-    const prevShowConsoleBadge = settings.showConsoleBadge;
+    const prevShowGithubButton = settings.showGithubButton;
     const prevPublishRpc = settings.publishRpc;
     const nextSettings = { ...settings };
     for (const key of [
       'publishRpc',
       'showSysDescription',
-      'showConsoleBadge',
+      'showGithubButton',
       'showInDock',
       'launchAtLogin',
     ] as const) {
@@ -260,13 +265,13 @@ export async function createAppRuntime(
       settings.showInDock !== prevShowInDock ||
       settings.launchAtLogin !== prevLaunchAtLogin ||
       settings.showSysDescription !== prevShowSysDescription ||
-      settings.showConsoleBadge !== prevShowConsoleBadge
+      settings.showGithubButton !== prevShowGithubButton
     ) {
       await settingsStore.update({
         showInDock: settings.showInDock,
         launchAtLogin: settings.launchAtLogin,
         showSysDescription: settings.showSysDescription,
-        showConsoleBadge: settings.showConsoleBadge,
+        showGithubButton: settings.showGithubButton,
       });
     }
     const pausedJustNow = prevPublishRpc && !settings.publishRpc;
@@ -334,8 +339,12 @@ export async function createAppRuntime(
     await authController.setZncaConsentAccepted(Boolean(accepted));
     return getState();
   });
-  host.handleIpc(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, async (_event, clientId) => {
-    await discordController.setClientId(typeof clientId === 'string' ? clientId : null);
+  host.handleIpc(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, async (_event, clientId) => {
+    await discordController.setSwitchClientId(typeof clientId === 'string' ? clientId : null);
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, async (_event, clientId) => {
+    await discordController.setSwitch2ClientId(typeof clientId === 'string' ? clientId : null);
     return getState();
   });
   host.handleIpc(IPC_CHANNELS.SET_GRACE_PERIOD, async (_event, seconds) => {

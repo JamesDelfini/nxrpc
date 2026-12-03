@@ -2,7 +2,8 @@ import { Transport, type ClientOptions, type TransportOptions } from '@xhayper/d
 import { ActivityType, StatusDisplayType } from 'discord-api-types/v10';
 import { describe, expect, it } from 'vitest';
 import { createDiscordRpcTransport, toDiscordIpcActivityJson } from '../../src/main/discordTransport';
-import { DEFAULT_DISCORD_CLIENT_ID } from '../../src/shared/constants';
+
+const TEST_DISCORD_CLIENT_ID = '111222333444555666';
 
 interface SentFrame {
   cmd: string;
@@ -111,23 +112,22 @@ describe('createDiscordRpcTransport (@xhayper/discord-rpc boundary)', () => {
 
     // Initial connect fails when Discord is closed, then succeeds on retry (no stale rejected promise)
     harness.setShouldRejectConnect(true);
-    await expect(rpc.connect!(DEFAULT_DISCORD_CLIENT_ID)).rejects.toThrow(/Discord/i);
+    await expect(rpc.connect!(TEST_DISCORD_CLIENT_ID)).rejects.toThrow(/Discord/i);
     expect(rpc.isConnected()).toBe(false);
     expect(disconnectEvents).toBe(0);
 
     harness.setShouldRejectConnect(false);
-    await rpc.connect!(DEFAULT_DISCORD_CLIENT_ID);
+    await rpc.connect!(TEST_DISCORD_CLIENT_ID);
     expect(rpc.isConnected()).toBe(true);
-    expect(harness.instances.at(-1)?.clientIdAtCreate).toBe(DEFAULT_DISCORD_CLIENT_ID);
+    expect(harness.instances.at(-1)?.clientIdAtCreate).toBe(TEST_DISCORD_CLIENT_ID);
 
-    // Publishes SET_ACTIVITY with Playing type, StatusDisplayType.Details, assets, and timestamps.start
+    // Publishes SET_ACTIVITY with Playing type, StatusDisplayType.Details, assets, buttons, and timestamps.start
     const activityInput = {
       details: 'Mario Kart World',
       state: 'Online Knockout Tour · 24 Players',
       largeImageKey: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
       largeImageText: 'Mario Kart World',
-      smallImageKey: 'badge_switch_2',
-      smallImageText: 'Nintendo Switch 2',
+      buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
       startTimestampSec: 1_700_000_000,
     };
     await rpc.setActivity!(activityInput);
@@ -148,9 +148,8 @@ describe('createDiscordRpcTransport (@xhayper/discord-rpc boundary)', () => {
         assets: {
           large_image: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
           large_text: 'Mario Kart World',
-          small_image: 'badge_switch_2',
-          small_text: 'Nintendo Switch 2',
         },
+        buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
         timestamps: {
           start: 1_700_000_000,
         },

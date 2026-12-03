@@ -524,7 +524,12 @@ export async function acceptZncaOnboarding(
 /** Seeds an encrypted Auth Session vault and optional settings.json inside a scratch data directory. */
 export function seedAuthenticatedVault(
   dataDir: string,
-  options: { targetNsaId?: string | null; coralTokenExpiresAtMs?: number | null } = {},
+  options: {
+    targetNsaId?: string | null;
+    coralTokenExpiresAtMs?: number | null;
+    discordSwitchClientId?: string | null;
+    discordSwitch2ClientId?: string | null;
+  } = {},
 ): void {
   const vaultPayload = {
     sessionToken: 'sess-seeded',
@@ -545,6 +550,8 @@ export function seedAuthenticatedVault(
         nxapiAuthClientId: 'test-nxapi-client',
         zncaConsentAccepted: true,
         targetNsaId: options.targetNsaId ?? null,
+        ...(options.discordSwitchClientId ? { discordSwitchClientId: options.discordSwitchClientId } : {}),
+        ...(options.discordSwitch2ClientId ? { discordSwitch2ClientId: options.discordSwitch2ClientId } : {}),
       },
       null,
       2,

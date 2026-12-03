@@ -13,11 +13,12 @@ export interface PersistedAppConfig {
   zncaConsentAccepted?: boolean;
   targetNsaId: string | null;
   gracePeriodSec: number;
-  discordClientId?: string | null;
+  discordSwitchClientId?: string | null;
+  discordSwitch2ClientId?: string | null;
   showInDock?: boolean;
   launchAtLogin?: boolean;
   showSysDescription?: boolean;
-  showConsoleBadge?: boolean;
+  showGithubButton?: boolean;
 }
 
 function asNonEmptyStringOrNull(value: unknown): string | null {
@@ -77,18 +78,24 @@ export class SettingsStore {
   async load(): Promise<PersistedAppConfig> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<PersistedAppConfig>;
+      const parsed = JSON.parse(raw) as Partial<PersistedAppConfig> & {
+        discordClientId?: unknown;
+      };
+      const legacyDiscordClientId = normalizeDiscordClientId(parsed?.discordClientId);
+      const parsedSwitchId = normalizeDiscordClientId(parsed?.discordSwitchClientId);
+      const parsedSwitch2Id = normalizeDiscordClientId(parsed?.discordSwitch2ClientId);
       return {
         fProviderCustomUrl: safeNormalizeCustomFProviderUrl(parsed?.fProviderCustomUrl ?? null),
         nxapiAuthClientId: normalizeNxapiAuthClientId(parsed?.nxapiAuthClientId),
         zncaConsentAccepted: asBooleanOrDefault(parsed?.zncaConsentAccepted, false),
         targetNsaId: asNonEmptyStringOrNull(parsed?.targetNsaId),
         gracePeriodSec: normalizeGracePeriodSec(parsed?.gracePeriodSec),
-        discordClientId: normalizeDiscordClientId(parsed?.discordClientId),
+        discordSwitchClientId: parsedSwitchId ?? (!parsedSwitch2Id ? legacyDiscordClientId : null),
+        discordSwitch2ClientId: parsedSwitch2Id,
         showInDock: asBooleanOrDefault(parsed?.showInDock, false),
         launchAtLogin: asBooleanOrDefault(parsed?.launchAtLogin, false),
         showSysDescription: asBooleanOrDefault(parsed?.showSysDescription, true),
-        showConsoleBadge: asBooleanOrDefault(parsed?.showConsoleBadge, true),
+        showGithubButton: asBooleanOrDefault(parsed?.showGithubButton, true),
       };
     } catch {
       return {
@@ -97,11 +104,12 @@ export class SettingsStore {
         zncaConsentAccepted: false,
         targetNsaId: null,
         gracePeriodSec: DEFAULT_GRACE_PERIOD_SEC,
-        discordClientId: null,
+        discordSwitchClientId: null,
+        discordSwitch2ClientId: null,
         showInDock: false,
         launchAtLogin: false,
         showSysDescription: true,
-        showConsoleBadge: true,
+        showGithubButton: true,
       };
     }
   }
@@ -122,9 +130,13 @@ export class SettingsStore {
     if (gracePeriodSec !== DEFAULT_GRACE_PERIOD_SEC) {
       serialized.gracePeriodSec = gracePeriodSec;
     }
-    const discordClientId = normalizeDiscordClientId(config.discordClientId);
-    if (discordClientId !== null) {
-      serialized.discordClientId = discordClientId;
+    const discordSwitchClientId = normalizeDiscordClientId(config.discordSwitchClientId);
+    if (discordSwitchClientId !== null) {
+      serialized.discordSwitchClientId = discordSwitchClientId;
+    }
+    const discordSwitch2ClientId = normalizeDiscordClientId(config.discordSwitch2ClientId);
+    if (discordSwitch2ClientId !== null) {
+      serialized.discordSwitch2ClientId = discordSwitch2ClientId;
     }
     if (config.showInDock === true) {
       serialized.showInDock = true;
@@ -135,8 +147,8 @@ export class SettingsStore {
     if (config.showSysDescription === false) {
       serialized.showSysDescription = false;
     }
-    if (config.showConsoleBadge === false) {
-      serialized.showConsoleBadge = false;
+    if (config.showGithubButton === false) {
+      serialized.showGithubButton = false;
     }
     await writeFileAtomic(this.filePath, JSON.stringify(serialized, null, 2));
   }
@@ -163,10 +175,14 @@ export class SettingsStore {
           patch.gracePeriodSec !== undefined
             ? normalizeGracePeriodSec(patch.gracePeriodSec)
             : current.gracePeriodSec,
-        discordClientId:
-          patch.discordClientId !== undefined
-            ? normalizeDiscordClientId(patch.discordClientId)
-            : (current.discordClientId ?? null),
+        discordSwitchClientId:
+          patch.discordSwitchClientId !== undefined
+            ? normalizeDiscordClientId(patch.discordSwitchClientId)
+            : (current.discordSwitchClientId ?? null),
+        discordSwitch2ClientId:
+          patch.discordSwitch2ClientId !== undefined
+            ? normalizeDiscordClientId(patch.discordSwitch2ClientId)
+            : (current.discordSwitch2ClientId ?? null),
         showInDock:
           patch.showInDock !== undefined ? Boolean(patch.showInDock) : Boolean(current.showInDock),
         launchAtLogin:
@@ -177,10 +193,10 @@ export class SettingsStore {
           patch.showSysDescription !== undefined
             ? Boolean(patch.showSysDescription)
             : (current.showSysDescription ?? true),
-        showConsoleBadge:
-          patch.showConsoleBadge !== undefined
-            ? Boolean(patch.showConsoleBadge)
-            : (current.showConsoleBadge ?? true),
+        showGithubButton:
+          patch.showGithubButton !== undefined
+            ? Boolean(patch.showGithubButton)
+            : (current.showGithubButton ?? true),
       };
       await this.save(next);
       return next;

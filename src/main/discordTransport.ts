@@ -1,15 +1,18 @@
 import { Client, type ClientOptions, type SetActivity } from '@xhayper/discord-rpc';
 import { ActivityType, StatusDisplayType } from 'discord-api-types/v10';
-import { DEFAULT_DISCORD_CLIENT_ID } from '../shared/constants';
+
+export interface DiscordActivityButton {
+  label: string;
+  url: string;
+}
 
 export interface DiscordActivityInput {
   details: string;
   state?: string;
   largeImageKey: string;
   largeImageText: string;
-  smallImageKey?: string;
-  smallImageText?: string;
   startTimestampSec?: number;
+  buttons?: DiscordActivityButton[];
 }
 
 /** Thin Discord IPC boundary interface injected into Main runtime. */
@@ -37,14 +40,11 @@ export function toSetActivityPayload(activity: DiscordActivityInput): SetActivit
   if (activity.state) {
     payload.state = activity.state;
   }
-  if (activity.smallImageKey) {
-    payload.smallImageKey = activity.smallImageKey;
-  }
-  if (activity.smallImageText) {
-    payload.smallImageText = activity.smallImageText;
-  }
   if (activity.startTimestampSec !== undefined) {
     payload.startTimestamp = activity.startTimestampSec;
+  }
+  if (activity.buttons && activity.buttons.length > 0) {
+    payload.buttons = activity.buttons.map((btn) => ({ label: btn.label, url: btn.url }));
   }
   return payload;
 }
@@ -59,12 +59,6 @@ export function toDiscordIpcActivityJson(activity: DiscordActivityInput): Record
   if (mapped.largeImageText) {
     assets.large_text = mapped.largeImageText;
   }
-  if (mapped.smallImageKey) {
-    assets.small_image = mapped.smallImageKey;
-  }
-  if (mapped.smallImageText) {
-    assets.small_text = mapped.smallImageText;
-  }
 
   const json: Record<string, unknown> = {
     type: mapped.type,
@@ -78,13 +72,16 @@ export function toDiscordIpcActivityJson(activity: DiscordActivityInput): Record
     json.timestamps = { start: mapped.startTimestamp };
   }
   json.assets = assets;
+  if (mapped.buttons && mapped.buttons.length > 0) {
+    json.buttons = mapped.buttons.map((btn) => ({ label: btn.label, url: btn.url }));
+  }
   return json;
 }
 
 /** Creates a live Discord local IPC transport backed by `@xhayper/discord-rpc`. */
 export function createDiscordRpcTransport(options: DiscordRpcTransportOptions = {}): DiscordTransport {
   let currentClient: Client | null = null;
-  let activeClientId: string = DEFAULT_DISCORD_CLIENT_ID;
+  let activeClientId: string | null = null;
   let connected = false;
   let markIntentionalClose: (() => void) | null = null;
   let connectInFlight: Promise<void> | null = null;
@@ -92,6 +89,7 @@ export function createDiscordRpcTransport(options: DiscordRpcTransportOptions = 
 
   const disconnect = async (): Promise<void> => {
     connected = false;
+    activeClientId = null;
     markIntentionalClose?.();
     markIntentionalClose = null;
     const clientToClose = currentClient;
@@ -101,8 +99,11 @@ export function createDiscordRpcTransport(options: DiscordRpcTransportOptions = 
     }
   };
 
-  const connect = async (clientId: string = DEFAULT_DISCORD_CLIENT_ID): Promise<void> => {
-    const resolvedClientId = clientId.trim() || DEFAULT_DISCORD_CLIENT_ID;
+  const connect = async (clientId: string): Promise<void> => {
+    const resolvedClientId = clientId.trim();
+    if (resolvedClientId.length === 0) {
+      throw new Error('Discord Client ID is required to connect to Discord IPC.');
+    }
     if (connected && currentClient?.isConnected && activeClientId === resolvedClientId) {
       return;
     }

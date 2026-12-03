@@ -127,7 +127,7 @@ export function WatcherOnboardingPanel({
         )}
       </div>
 
-      {requiresHostedConsent ? (
+      {requiresHostedConsent && !nxapiAuthClientId ? (
         <div className="fw-setup-subcard">
           <OptionalSettingForm
             inputId="onboarding-nxapi-auth-client-id"
@@ -135,6 +135,7 @@ export function WatcherOnboardingPanel({
             inputType="text"
             placeholder="Paste your Public Client ID"
             submitLabel="Save nxapi-auth ID"
+            clearLabel="Clear"
             value={nxapiAuthClientId}
             activeHint={(val) => `Using nxapi-auth Public Client ID: ${val}`}
             defaultHint="Create an OAuth client (type: Public) at nxapi-auth.fancy.org.uk and paste its Client ID here before signing in."

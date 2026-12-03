@@ -1,3 +1,4 @@
+import { NXRPC_GITHUB_BUTTON_LABEL, NXRPC_REPO_URL } from '../../shared/constants';
 import type { ActivityToggleSettings, PresencePreviewState } from '../../shared/types';
 import { formatDuration, getPreviewPresentation } from '../utils/format';
 import { getInitials, HttpsImage } from './HttpsImage';
@@ -52,18 +53,17 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
       ? Math.max(0, Math.floor((nowMs - preview.startedAtEpochMs) / 1000))
       : null;
 
-  const badgeKey = preview.platform === 'Switch 2' ? 'ns2' : 'ns1';
-  const badgeCode = preview.platform === 'Switch 2' ? 'S2' : 'NS';
-  const subtitle = hasGame
+  const hardwareTitle = `Nintendo ${preview.platform ?? 'Switch'}`;
+  const stateLine = hasGame
     ? settings.showSysDescription && preview.sysDescription
       ? preview.sysDescription
-      : `Nintendo ${preview.platform ?? 'Switch'}`
+      : null
     : 'Online · Home Menu';
 
   return (
     <div className={`discord-card ${presentation.dimmed ? 'dimmed' : ''}`}>
       <div className="discord-card-top">
-        <span className="discord-eyebrow">{hasGame ? 'Playing a game' : 'Target Profile'}</span>
+        <span className="discord-eyebrow">{hasGame ? 'Playing' : 'Target Profile'}</span>
         <span role="status" className={`state-badge ${presentation.badgeClass}`}>
           {presentation.badgeText}
         </span>
@@ -79,21 +79,30 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
               fallback={<FallbackArtwork gameName={preview.gameName} />}
             />
           </div>
-          {hasGame && settings.showConsoleBadge && preview.platform ? (
-            <div className={`console-badge ${badgeKey}`} title={`Nintendo ${preview.platform}`}>
-              {badgeCode}
-            </div>
-          ) : null}
         </div>
 
         <div className="discord-meta">
-          <div className="discord-game">{preview.gameName ?? 'Not in a game'}</div>
-          <div className="discord-sub">{subtitle}</div>
+          <div className="discord-game">{hasGame ? hardwareTitle : 'Not in a game'}</div>
+          {hasGame ? <div className="discord-details">{preview.gameName}</div> : null}
+          {stateLine ? <div className="discord-sub">{stateLine}</div> : null}
           {elapsedSec != null ? (
             <div className="discord-timer">{formatDuration(elapsedSec)} elapsed</div>
           ) : null}
         </div>
       </div>
+
+      {hasGame && settings.showGithubButton ? (
+        <div className="discord-buttons">
+          <a
+            href={NXRPC_REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="discord-activity-btn"
+          >
+            {NXRPC_GITHUB_BUTTON_LABEL}
+          </a>
+        </div>
+      ) : null}
     </div>
   );
 }

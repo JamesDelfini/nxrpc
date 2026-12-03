@@ -7,13 +7,14 @@ interface OptionalSettingFormProps {
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode'];
   placeholder: string;
   submitLabel: string;
+  clearLabel?: string;
   value: string | null;
   activeHint: (currentValue: string) => string;
   defaultHint: string;
   onSave: (nextValue: string | null) => void;
 }
 
-/** Shared optional-string settings form with Save and Use Default reset actions. */
+/** Shared optional-string settings form with Save and reset actions. */
 export function OptionalSettingForm({
   inputId,
   label,
@@ -21,6 +22,7 @@ export function OptionalSettingForm({
   inputMode,
   placeholder,
   submitLabel,
+  clearLabel = 'Use Default',
   value,
   activeHint,
   defaultHint,
@@ -65,7 +67,7 @@ export function OptionalSettingForm({
               onSave(null);
             }}
           >
-            Use Default
+            {clearLabel}
           </button>
         ) : null}
       </div>

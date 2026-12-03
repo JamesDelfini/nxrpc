@@ -48,8 +48,12 @@ describe('Variant B Popover via window.nxrpc seam', () => {
 
     expect(screen.getByText('Mario Kart World')).toBeInTheDocument();
     expect(screen.getByText('Live on Discord')).toBeInTheDocument();
+    expect(screen.getByText('Nintendo Switch 2')).toBeInTheDocument();
     expect(screen.getByText('Online Knockout Tour · 24 Players')).toBeInTheDocument();
-    expect(screen.getByText('S2')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Get nxrpc' })).toHaveAttribute(
+      'href',
+      'https://github.com/JamesDelfini/nxrpc',
+    );
     expect(screen.getByText('01:05 elapsed')).toBeInTheDocument();
     expect(screen.getByText(/Synced 8s ago/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Full Window/i })).toHaveTextContent('⌘O');
@@ -92,9 +96,9 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     expect(api.updateSettings).toHaveBeenCalledWith({ showSysDescription: false });
     expect(screen.getByText('Nintendo Switch 2')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('switch', { name: 'Console Generation Badge' }));
-    expect(api.updateSettings).toHaveBeenCalledWith({ showConsoleBadge: false });
-    expect(screen.queryByText('S2')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Show GitHub Button' }));
+    expect(api.updateSettings).toHaveBeenCalledWith({ showGithubButton: false });
+    expect(screen.queryByRole('link', { name: 'Get nxrpc' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('switch', { name: 'Publish to Discord' }));
     expect(api.updateSettings).toHaveBeenCalledWith({ publishRpc: false });

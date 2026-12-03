@@ -1,3 +1,4 @@
+import { NXRPC_GITHUB_BUTTON_LABEL, NXRPC_REPO_URL } from '../shared/constants';
 import type {
   ActivityToggleSettings,
   ConsolePlatform,
@@ -62,9 +63,8 @@ export function buildDiscordActivityInput(
     activity.state = base.sysDescription;
   }
 
-  if (settings.showConsoleBadge && base.platform) {
-    activity.smallImageKey = base.platform === 'Switch 2' ? 'badge_switch_2' : 'badge_switch';
-    activity.smallImageText = `Nintendo ${base.platform}`;
+  if (settings.showGithubButton) {
+    activity.buttons = [{ label: NXRPC_GITHUB_BUTTON_LABEL, url: NXRPC_REPO_URL }];
   }
 
   if (base.startedAtEpochMs != null) {

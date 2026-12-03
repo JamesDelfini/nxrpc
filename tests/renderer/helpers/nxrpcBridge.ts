@@ -23,9 +23,8 @@ export function makePreviewSnapshot(
     assets: {
       large_image: 'switch2_default',
       large_text: 'Mario Kart World',
-      small_image: 'badge_switch_2',
-      small_text: 'Nintendo Switch 2',
     },
+    buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
   };
 
   const byMode: Record<PreviewMode, PresencePreviewState> = {
@@ -73,9 +72,8 @@ export function makePreviewSnapshot(
           assets: {
             large_image: 'switch_default',
             large_text: 'The Legend of Zelda: Tears of the Kingdom',
-            small_image: 'badge_switch',
-            small_text: 'Nintendo Switch',
           },
+          buttons: [{ label: 'Get nxrpc', url: 'https://github.com/JamesDelfini/nxrpc' }],
         },
       },
     },
@@ -116,7 +114,7 @@ export function makeAppShellState(
   const settings: ActivityToggleSettings = {
     publishRpc: mode !== 'paused',
     showSysDescription: true,
-    showConsoleBadge: true,
+    showGithubButton: true,
     showInDock: false,
     launchAtLogin: false,
   };
@@ -171,7 +169,8 @@ export function makeAppShellState(
     fProviderCustomUrl: null,
     nxapiAuthClientId: null,
     zncaConsentAccepted: false,
-    discordClientId: null,
+    discordSwitchClientId: null,
+    discordSwitch2ClientId: null,
     popoverVisible: false,
     fullWindowVisible: true,
     ...overrides,
@@ -189,7 +188,8 @@ export interface NxrpcBridgeHandlers {
   setFProviderUrl?: (current: AppShellState, url: string | null) => AppShellState;
   setNxapiAuthClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
   setZncaConsentAccepted?: (current: AppShellState, accepted: boolean) => AppShellState;
-  setDiscordClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
+  setDiscordSwitchClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
+  setDiscordSwitch2ClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
   setGracePeriodSec?: (current: AppShellState, seconds: number) => AppShellState;
   refreshFriendList?: (current: AppShellState) => AppShellState;
   selectTargetProfile?: (current: AppShellState, nsaId: string | null) => AppShellState;
@@ -270,11 +270,19 @@ export function installNxrpcBridge(
       );
       return state;
     }),
-    setDiscordClientId: vi.fn(async (clientId) => {
+    setDiscordSwitchClientId: vi.fn(async (clientId) => {
       publish(
-        handlers.setDiscordClientId
-          ? handlers.setDiscordClientId(state, clientId)
-          : { ...state, discordClientId: clientId },
+        handlers.setDiscordSwitchClientId
+          ? handlers.setDiscordSwitchClientId(state, clientId)
+          : { ...state, discordSwitchClientId: clientId },
+      );
+      return state;
+    }),
+    setDiscordSwitch2ClientId: vi.fn(async (clientId) => {
+      publish(
+        handlers.setDiscordSwitch2ClientId
+          ? handlers.setDiscordSwitch2ClientId(state, clientId)
+          : { ...state, discordSwitch2ClientId: clientId },
       );
       return state;
     }),
