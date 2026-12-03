@@ -27,3 +27,7 @@ _Avoid_: Cooldown, debounce, pause timeout
 **Presence Snapshot**:
 A sanitized record of the Target Profile's current online state and active title with lifetime playtime and first-played metadata excluded.
 _Avoid_: Status, payload, friend object
+
+**Attestation Provider**:
+An external or self-hosted service that signs and encrypts Nintendo online presence requests on behalf of the client without ever receiving the Watcher Account's long-lived credentials.
+_Avoid_: f-server, proxy, bypass

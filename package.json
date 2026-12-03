@@ -2,8 +2,13 @@
   "name": "nxrpc",
   "type": "module",
   "productName": "nxrpc",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Nintendo Switch Discord Rich Presence macOS menu bar companion",
+  "homepage": "https://github.com/JamesDelfini/nxrpc",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JamesDelfini/nxrpc.git"
+  },
   "main": ".vite/build/main.cjs",
   "scripts": {
     "start": "electron-forge start",
