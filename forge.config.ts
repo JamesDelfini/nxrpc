@@ -1,10 +1,72 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import type { ForgeConfig } from '@electron-forge/shared-types';
-import { MakerDMG } from '@electron-forge/maker-dmg';
+import { MakerDMG as BaseMakerDMG } from '@electron-forge/maker-dmg';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { VitePlugin } from '@electron-forge/plugin-vite';
+
+const execFileAsync = promisify(execFile);
+
+function isMissingAppDmgError(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  const nodeErr = err as NodeJS.ErrnoException;
+  return (
+    (nodeErr.code === 'MODULE_NOT_FOUND' || nodeErr.code === 'ERR_MODULE_NOT_FOUND') &&
+    err.message.includes('appdmg')
+  );
+}
+
+/**
+ * Wraps @electron-forge/maker-dmg with a native macOS `hdiutil` fallback when the optional
+ * `appdmg` native dependency cannot compile on newer Node versions.
+ */
+class MakerDMG extends BaseMakerDMG {
+  override async make(opts: Parameters<BaseMakerDMG['make']>[0]): Promise<string[]> {
+    try {
+      return await super.make(opts);
+    } catch (err) {
+      if (process.platform !== 'darwin' || !isMissingAppDmgError(err)) {
+        throw err;
+      }
+
+      const { dir, makeDir, appName, packageJSON, targetArch } = opts;
+      const dmgDir = path.resolve(makeDir, 'dmg', targetArch);
+      const outPath = this.config.name
+        ? path.resolve(dmgDir, `${this.config.name}.dmg`)
+        : path.resolve(dmgDir, `${appName}-${packageJSON.version}-${targetArch}.dmg`);
+      const appPath = path.resolve(dir, `${appName}.app`);
+      const format = this.config.format || 'ULFO';
+      const volName = this.config.title || this.config.name || appName;
+
+      await this.ensureFile(outPath);
+      const stageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nxrpc-dmg-'));
+      try {
+        await execFileAsync('ditto', [appPath, path.join(stageDir, `${appName}.app`)]);
+        await fs.symlink('/Applications', path.join(stageDir, 'Applications'));
+        await execFileAsync('hdiutil', [
+          'create',
+          '-volname',
+          volName,
+          '-srcfolder',
+          stageDir,
+          '-ov',
+          '-format',
+          format,
+          outPath,
+        ]);
+      } finally {
+        await fs.rm(stageDir, { recursive: true, force: true });
+      }
+      return [outPath];
+    }
+  }
+}
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ENTITLEMENTS_PATH = path.join(ROOT_DIR, 'entitlements.mac.plist');
