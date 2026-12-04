@@ -1,0 +1,119 @@
+name: Release macOS
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      overwrite:
+        description: 'Overwrite assets if a GitHub Release for this version already exists'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos
+  cancel-in-progress: false
+
+jobs:
+  release-macos:
+    name: Build & Publish macOS Release
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Resolve release version & check existing GitHub Release
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "${TAG}" ]]; then
+            echo "Error: pushed tag (${GITHUB_REF_NAME}) does not match package.json version (${TAG})." >&2
+            exit 1
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            RELEASE_EXISTS="true"
+          else
+            RELEASE_EXISTS="false"
+          fi
+
+          if [[ "${RELEASE_EXISTS}" == "false" ]]; then
+            SHOULD_RELEASE="true"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${{ inputs.overwrite }}" == "true" ]]; then
+            SHOULD_RELEASE="true"
+          else
+            SHOULD_RELEASE="false"
+          fi
+
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "release_exists=${RELEASE_EXISTS}" >> "${GITHUB_OUTPUT}"
+          echo "should_release=${SHOULD_RELEASE}" >> "${GITHUB_OUTPUT}"
+
+          echo "Resolved version=${VERSION}, tag=${TAG}, release_exists=${RELEASE_EXISTS}, should_release=${SHOULD_RELEASE}"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run typecheck & tests (when skipping release)
+        if: steps.meta.outputs.should_release != 'true'
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build & verify macOS release artifacts
+        if: steps.meta.outputs.should_release == 'true'
+        run: npm run release
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_EXISTS: ${{ steps.meta.outputs.release_exists }}
+        run: |
+          shopt -s nullglob
+          FILES=(
+            out/make/dmg/*/*.dmg
+            out/make/zip/*/*/*.zip
+            out/make/SHA256SUMS.txt
+          )
+
+          if [[ ${#FILES[@]} -eq 0 ]]; then
+            echo "Error: no release artifacts found under out/make." >&2
+            exit 1
+          fi
+
+          if [[ "${RELEASE_EXISTS}" == "true" ]]; then
+            echo "Updating existing GitHub Release ${TAG}..."
+            gh release upload "${TAG}" "${FILES[@]}" --clobber
+            gh release edit "${TAG}" \
+              --title "nxrpc ${TAG}" \
+              --notes-file "out/make/RELEASE_NOTES.md"
+          else
+            echo "Creating GitHub Release ${TAG}..."
+            gh release create "${TAG}" "${FILES[@]}" \
+              --target "${GITHUB_SHA}" \
+              --title "nxrpc ${TAG}" \
+              --notes-file "out/make/RELEASE_NOTES.md"
+          fi
