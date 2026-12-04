@@ -49,6 +49,17 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
   const nativeImages = new WeakMap<HostImage, NativeImage>();
   const imageRepresentations = new WeakMap<HostImage, TemplateImageRepresentation[]>();
   let lockResult: boolean | null = null;
+  let openUrlListener: ((url: string) => void) | null = null;
+  const pendingOpenUrls: string[] = [];
+
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    if (openUrlListener) {
+      openUrlListener(url);
+    } else {
+      pendingOpenUrls.push(url);
+    }
+  });
 
   const loadViewIntoWindow = async (win: BrowserWindow, view: AppWindowKind): Promise<void> => {
     if (config.devServerUrl) {
@@ -70,7 +81,31 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       return lockResult;
     },
     onSecondInstance: (listener) => {
-      app.on('second-instance', () => listener());
+      app.on('second-instance', (_event, commandLine) => listener(commandLine));
+    },
+    onOpenUrl: (listener) => {
+      openUrlListener = listener;
+      while (pendingOpenUrls.length > 0) {
+        const nextUrl = pendingOpenUrls.shift();
+        if (nextUrl) {
+          listener(nextUrl);
+        }
+      }
+    },
+    registerProtocolClient: (scheme) => {
+      if (process.env.NXRPC_SMOKE === '1') {
+        return false;
+      }
+      try {
+        if (process.defaultApp && process.argv.length >= 2) {
+          return app.setAsDefaultProtocolClient(scheme, process.execPath, [
+            path.resolve(process.argv[1]!),
+          ]);
+        }
+        return app.setAsDefaultProtocolClient(scheme);
+      } catch {
+        return false;
+      }
     },
     onBeforeQuit: (listener) => {
       app.on('before-quit', () => listener());

@@ -49,6 +49,7 @@ export interface AuthController {
   startOAuthWindow: () => Promise<void>;
   openOAuthSystemBrowser: () => Promise<void>;
   submitOAuthRedirectUrl: (redirectUrl: string) => Promise<void>;
+  handleOAuthCallbackUrl: (callbackUrl: string) => Promise<boolean>;
   retryAuthSession: () => Promise<void>;
   setFProviderUrl: (rawUrl: string | null) => Promise<void>;
   setNxapiAuthClientId: (clientId: string | null) => Promise<void>;
@@ -508,6 +509,15 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     return authState.status === 'authenticated';
   };
 
+  const handleOAuthCallbackUrl = async (callbackUrl: string): Promise<boolean> => {
+    if (!isOAuthRedirectUrl(callbackUrl) || !pendingPkce) {
+      return false;
+    }
+    closeActiveOAuthWindow();
+    await submitOAuthRedirectUrl(callbackUrl);
+    return true;
+  };
+
   return {
     init,
     getSnapshot,
@@ -517,6 +527,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     startOAuthWindow,
     openOAuthSystemBrowser,
     submitOAuthRedirectUrl,
+    handleOAuthCallbackUrl,
     retryAuthSession,
     setFProviderUrl,
     setNxapiAuthClientId,

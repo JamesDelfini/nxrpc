@@ -195,6 +195,12 @@ const config: ForgeConfig = {
     appBundleId: 'dev.nxrpc.app',
     appCategoryType: 'public.app-category.utilities',
     asar: true,
+    protocols: [
+      {
+        name: 'Nintendo Account OAuth Callback',
+        schemes: ['npf71b963c1b7b6d119'],
+      },
+    ],
     extendInfo: {
       LSUIElement: true,
     },

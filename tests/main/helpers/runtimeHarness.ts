@@ -70,12 +70,14 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   let failNextConnect = options.failNextConnect ?? false;
   let quitCount = 0;
 
-  let secondInstanceListener: (() => void) | null = null;
+  let secondInstanceListener: ((argv?: string[]) => void) | null = null;
+  let openUrlListener: ((url: string) => void) | null = null;
   let beforeQuitListener: (() => void) | null = null;
   let windowAllClosedListener: (() => void) | null = null;
 
   const dockCalls: boolean[] = [];
   const loginItemCalls: boolean[] = [];
+  const registeredProtocols: string[] = [];
   const openedExternalUrls: string[] = [];
   const clearedPartitions: string[] = [];
   const encryptCalls: string[] = [];
@@ -161,6 +163,13 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     requestSingleInstanceLock: () => options.singleInstanceLock ?? true,
     onSecondInstance: (fn) => {
       secondInstanceListener = fn;
+    },
+    onOpenUrl: (fn) => {
+      openUrlListener = fn;
+    },
+    registerProtocolClient: (scheme) => {
+      registeredProtocols.push(scheme);
+      return true;
     },
     onBeforeQuit: (fn) => {
       beforeQuitListener = fn;
@@ -354,6 +363,7 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     fetchImpl: options.fetchImpl ?? vi.fn(async () => new Response('{}', { status: 500 })),
     dockCalls,
     loginItemCalls,
+    registeredProtocols,
     openedExternalUrls,
     clearedPartitions,
     encryptCalls,
@@ -392,7 +402,8 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
         listener();
       }
     },
-    triggerSecondInstance: () => secondInstanceListener?.(),
+    triggerSecondInstance: (argv?: string[]) => secondInstanceListener?.(argv),
+    triggerOpenUrl: (url: string) => openUrlListener?.(url),
     triggerBeforeQuit: () => beforeQuitListener?.(),
     triggerWindowAllClosed: () => windowAllClosedListener?.(),
     invoke,

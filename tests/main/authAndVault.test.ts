@@ -385,6 +385,53 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(goodPaste.auth.watcherAccount?.country).toBe('GB');
   });
 
+  it('registers npf71b963c1b7b6d119 protocol and automatically completes system-browser sign-in on OS open-url callback', async () => {
+    const mockFetch = createNintendoMockFetch({
+      sessionToken: 'sess-open-url',
+      country: 'US',
+      language: 'en-US',
+    });
+
+    const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
+    tempDirsToClean.push(harness.dataDir);
+
+    const runtime = await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: harness.fetchImpl,
+      discordTransport: harness.discordTransport,
+    });
+
+    expect(harness.registeredProtocols).toContain('npf71b963c1b7b6d119');
+
+    await acceptZncaOnboarding(harness);
+    const browserState = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(browserState.auth.pendingSystemBrowserUrl).toBe(true);
+    const expectedState = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
+
+    // Stray/unrelated protocol callbacks should be ignored
+    harness.triggerOpenUrl('https://example.com/ignored');
+    expect(runtime!.getState().auth.status).toBe('unauthenticated');
+
+    // macOS delivers the Nintendo OAuth callback URL back to nxrpc via open-url
+    harness.triggerOpenUrl(
+      `npf71b963c1b7b6d119://auth#session_token_code=open-url-code-789&state=${encodeURIComponent(expectedState)}`,
+    );
+
+    await vi.waitFor(() => {
+      expect(runtime!.getState().auth.status).toBe('authenticated');
+    });
+    expect(runtime!.getState().auth.pendingSystemBrowserUrl).toBe(false);
+    expect(runtime!.getState().fullWindowVisible).toBe(true);
+
+    // Duplicate/stale open-url after sign-in completes must not clobber authenticated state
+    harness.triggerOpenUrl(
+      `npf71b963c1b7b6d119://auth#session_token_code=stale-code&state=${encodeURIComponent(expectedState)}`,
+    );
+    expect(runtime!.getState().auth.status).toBe('authenticated');
+    expect(runtime!.getState().auth.errorMessage).toBeNull();
+  });
+
   it('refreshes nxapi-auth tokens (refresh_token + 401 invalid_token retry) and honors persisted custom self-hosted URL override', async () => {
     const calledUrls: string[] = [];
     const oauthTokenGrants: string[] = [];

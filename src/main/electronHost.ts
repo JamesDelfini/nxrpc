@@ -107,7 +107,9 @@ export interface HostSafeStorage {
 
 export interface ElectronHost {
   requestSingleInstanceLock: () => boolean;
-  onSecondInstance: (listener: () => void) => void;
+  onSecondInstance: (listener: (argv?: string[]) => void) => void;
+  onOpenUrl?: (listener: (url: string) => void) => void;
+  registerProtocolClient?: (scheme: string) => boolean;
   onBeforeQuit: (listener: () => void) => void;
   onWindowAllClosed: (listener: () => void) => void;
   quit: () => void;

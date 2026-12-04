@@ -4,6 +4,7 @@ import { createAuthController } from './authController';
 import { createDiscordController } from './discordController';
 import { createNoopDiscordTransport, type DiscordTransport } from './discordTransport';
 import type { ElectronHost, Rectangle } from './electronHost';
+import { isOAuthRedirectUrl, NINTENDO_REDIRECT_SCHEME } from './nintendoAuth';
 import { PlaySessionStore } from './playSession';
 import { createPollingController, type PollingController } from './pollingController';
 import { createIdleBasePresence, toPresencePreviewState } from './previewState';
@@ -400,8 +401,26 @@ export async function createAppRuntime(
     // Menu bar companion stays active after all windows close.
   });
 
-  host.onSecondInstance(() => {
+  host.registerProtocolClient?.(NINTENDO_REDIRECT_SCHEME);
+
+  const handleDeepLinkUrl = (url: string): void => {
+    if (!isOAuthRedirectUrl(url)) {
+      return;
+    }
     openFullWindow();
+    void authController.handleOAuthCallbackUrl(url);
+  };
+
+  host.onOpenUrl?.((url) => {
+    handleDeepLinkUrl(url);
+  });
+
+  host.onSecondInstance((argv) => {
+    openFullWindow();
+    const callbackUrl = argv?.find((arg) => isOAuthRedirectUrl(arg));
+    if (callbackUrl) {
+      void authController.handleOAuthCallbackUrl(callbackUrl);
+    }
   });
 
   await Promise.all([fullWindow.loadView('full'), popoverWindow.loadView('popover')]);
