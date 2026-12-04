@@ -57,11 +57,12 @@ Build a distributable macOS `.dmg` and `.zip` (output in `out/make/`):
 npm run make
 ```
 
-Run typechecking and automated tests:
+Run typechecking, automated tests, or prepare a local verified release (`.dmg`, `.zip`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` without auto-pushing):
 
 ```bash
 npm run typecheck
 npm test
+npm run release
 ```
 
 ---
