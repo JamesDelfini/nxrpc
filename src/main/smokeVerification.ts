@@ -89,7 +89,8 @@ export async function startSmokeVerificationHarness(options: {
       const updated = await window.nxrpc.updateSettings({ publishRpc: false, showInDock: true, launchAtLogin: false });
       const graceUpdated = await window.nxrpc.setGracePeriodSec(120);
       await new Promise((resolve) => setTimeout(resolve, 40));
-      const dockCheckedAfterToggle = document.querySelector('[aria-label="Show in Dock"]')?.getAttribute('aria-checked') ?? null;
+      const dockSwitch = document.querySelector('[aria-label="Show in Dock"]');
+      const dockCheckedAfterToggle = dockSwitch?.getAttribute('aria-checked') ?? null;
       const launchChecked = document.querySelector('[aria-label="Launch at Login"]')?.getAttribute('aria-checked') ?? null;
       const restored = await window.nxrpc.updateSettings({ publishRpc: true, showInDock: false });
       await window.nxrpc.setGracePeriodSec(180);
@@ -99,6 +100,7 @@ export async function startSmokeVerificationHarness(options: {
         hasRequire,
         hasBridge,
         hasPreviewStubBridge,
+        initialPlatform: initial.platform,
         initialAuthStatus: initial.auth.status,
         initialPreviewMode: initial.preview.mode,
         initialGameName: initial.preview.gameName,
@@ -108,9 +110,11 @@ export async function startSmokeVerificationHarness(options: {
         updatedPreviewMode: updated.preview.mode,
         gracePeriodAfterUpdate: graceUpdated.gracePeriodSec,
         restoredShowInDock: restored.settings.showInDock,
+        hasShowInDockSwitch: Boolean(dockSwitch),
+        hasShowInDockText: bodyText.includes('Show in Dock'),
         dockCheckedAfterToggle,
         launchChecked,
-        hasExpectedText: bodyText.includes('nxrpc') && bodyText.includes('Show in Dock') && bodyText.includes('Launch at Login'),
+        hasExpectedText: bodyText.includes('nxrpc') && bodyText.includes('Launch at Login'),
         leaksPlaytime: bodyText.includes('totalPlayTime') || bodyText.includes('firstPlayedAt'),
       };
     })();
@@ -144,6 +148,7 @@ export async function startSmokeVerificationHarness(options: {
 
   const report: Record<string, unknown> = {
     phase: 'ready',
+    platform: process.platform,
     pid: process.pid,
     isPackaged: app.isPackaged,
     appName: app.getName(),
@@ -162,6 +167,10 @@ export async function startSmokeVerificationHarness(options: {
     secondInstanceObserved: false,
     fullWindowVisibleAfterSecondInstance: false,
   };
+
+  if (process.platform === 'win32' && !fullEntry.win.isDestroyed() && fullEntry.win.isVisible()) {
+    fullEntry.win.hide();
+  }
 
   writeReportAtomic(reportPath, report);
 

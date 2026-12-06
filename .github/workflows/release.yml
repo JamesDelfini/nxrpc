@@ -1,4 +1,4 @@
-name: Release macOS
+name: Release
 
 on:
   push:
@@ -17,14 +17,19 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-macos
+  group: release
   cancel-in-progress: false
 
 jobs:
-  release-macos:
-    name: Build & Publish macOS Release
-    runs-on: macos-15
-    timeout-minutes: 30
+  prepare:
+    name: Resolve Release & CI Fallback
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      release_exists: ${{ steps.meta.outputs.release_exists }}
+      should_release: ${{ steps.meta.outputs.should_release }}
 
     steps:
       - name: Checkout repository
@@ -72,7 +77,8 @@ jobs:
 
           echo "Resolved version=${VERSION}, tag=${TAG}, release_exists=${RELEASE_EXISTS}, should_release=${SHOULD_RELEASE}"
 
-      - name: Install dependencies
+      - name: Install dependencies (CI fallback)
+        if: steps.meta.outputs.should_release != 'true'
         run: npm ci
 
       - name: Run typecheck & tests (when skipping release)
@@ -81,26 +87,137 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Build & verify macOS release artifacts
-        if: steps.meta.outputs.should_release == 'true'
-        run: npm run release
+  build:
+    name: Build ${{ matrix.name }}
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (arm64)
+            os: macos-15
+            platform: darwin
+            arch: arm64
+            artifact_name: release-macos-arm64
+          - name: Windows (x64)
+            os: windows-latest
+            platform: win32
+            arch: x64
+            artifact_name: release-windows-x64
+          - name: Windows (arm64)
+            os: windows-latest
+            platform: win32
+            arch: arm64
+            artifact_name: release-windows-arm64
 
-      - name: Publish GitHub Release
-        if: steps.meta.outputs.should_release == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          RELEASE_EXISTS: ${{ steps.meta.outputs.release_exists }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Ensure Inno Setup (ISCC.exe) is installed
+        if: matrix.platform == 'win32'
+        shell: pwsh
         run: |
-          shopt -s nullglob
-          FILES=(
-            out/make/dmg/*/*.dmg
-            out/make/zip/*/*/*.zip
-            out/make/SHA256SUMS.txt
+          $candidates = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe',
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
           )
 
-          if [[ ${#FILES[@]} -eq 0 ]]; then
-            echo "Error: no release artifacts found under out/make." >&2
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+
+          if (-not $iscc) {
+            Write-Host "Installing Inno Setup via Chocolatey..."
+            choco install innosetup --no-progress -y
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $iscc) {
+              $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+              if ($cmd) { $iscc = $cmd.Source }
+            }
+          }
+
+          if (-not $iscc -or -not (Test-Path $iscc)) {
+            Write-Error "Inno Setup compiler (ISCC.exe) could not be located after installation."
+            exit 1
+          }
+
+          Write-Host "Using Inno Setup compiler: $iscc"
+          "INNO_SETUP_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Split-Path -Parent $iscc) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build & verify ${{ matrix.name }} release artifacts
+        run: node scripts/release.mjs --arch=${{ matrix.arch }}
+
+      - name: Upload ${{ matrix.name }} release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          if-no-files-found: error
+          path: |
+            out/make/dmg/*/*.dmg
+            out/make/*.dmg
+            out/make/zip/*/*/*.zip
+            out/make/inno-setup/*/*-setup.exe
+
+  publish:
+    name: Aggregate & Publish GitHub Release
+    needs: [prepare, build]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download all platform release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Generate unified SHA256SUMS.txt & combined RELEASE_NOTES.md
+        run: |
+          node scripts/release.mjs \
+            --aggregate-dir release-artifacts \
+            --out-dir release-summary \
+            --require-platforms macos,windows
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_EXISTS: ${{ needs.prepare.outputs.release_exists }}
+        run: |
+          mapfile -t FILES < <(
+            find release-artifacts -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*-setup.exe' \) | sort
+          )
+          FILES+=("release-summary/SHA256SUMS.txt")
+
+          if [[ ${#FILES[@]} -le 1 ]]; then
+            echo "Error: no platform release artifacts found under release-artifacts." >&2
             exit 1
           fi
 
@@ -109,11 +226,11 @@ jobs:
             gh release upload "${TAG}" "${FILES[@]}" --clobber
             gh release edit "${TAG}" \
               --title "nxrpc ${TAG}" \
-              --notes-file "out/make/RELEASE_NOTES.md"
+              --notes-file "release-summary/RELEASE_NOTES.md"
           else
             echo "Creating GitHub Release ${TAG}..."
             gh release create "${TAG}" "${FILES[@]}" \
               --target "${GITHUB_SHA}" \
               --title "nxrpc ${TAG}" \
-              --notes-file "out/make/RELEASE_NOTES.md"
+              --notes-file "release-summary/RELEASE_NOTES.md"
           fi

@@ -1,6 +1,6 @@
 # nxrpc
 
-A lightweight, local-first macOS menu bar companion that observes a Nintendo Switch or Nintendo Switch 2 profile's live gameplay presence via a free secondary **Watcher Account** and mirrors sanitized activity to **Discord Rich Presence**.
+A lightweight, local-first macOS and Windows 11 desktop companion that observes a Nintendo Switch or Nintendo Switch 2 profile's live gameplay presence via a free secondary **Watcher Account** and mirrors sanitized activity to **Discord Rich Presence**.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
@@ -13,10 +13,27 @@ A lightweight, local-first macOS menu bar companion that observes a Nintendo Swi
 - **Play Session & Configurable Grace Period:** Tracks continuous elapsed play time locally and holds your `Play Session` across brief Wi-Fi drops or short console sleep breaks (default `180s`, configurable in Settings).
 - **Privacy & Security First:**
   - Never signs in with your main Nintendo Account (observes a friend `Target Profile` via a free secondary `Watcher Account`).
-  - Encrypts Nintendo `session_token` and Coral credentials exclusively with **macOS Keychain** (`Electron safeStorage` async API, zero plaintext fallback).
+  - Encrypts Nintendo `session_token` and Coral credentials exclusively with OS-backed credential encryption (**macOS Keychain** on macOS, **Windows DPAPI** on Windows via Electron's async `safeStorage` API — zero plaintext fallback).
   - Immediately strips `totalPlayTime` and `firstPlayedAt` on ingestion — lifetime play history is never stored, logged, or sent to Discord.
   - Keeps `nxapi-auth` OAuth 2.0 Bearer/refresh tokens strictly in memory.
-- **macOS Menu Bar Native:** Compact tray popover (`⌘O` to open Full Window, `Esc` to close), right-click tray menu (**Pause/Resume RPC**, **Poll Now**, **Quit**), optional **Show in Dock**, and **Launch at Login**.
+- **Native macOS Menu Bar & Windows 11 System Tray:**
+  - **macOS:** Compact menu bar popover (`⌘O` to open Full Window, `Esc` to close), monochrome template icon, right-click tray menu (**Pause/Resume RPC**, **Poll Now**, **Quit**), optional **Show in Dock**, and **Launch at Login**.
+  - **Windows 11 (`x64` & `arm64`):** Dark integrated title bar with native window controls, theme-aware Switch silhouette tray icon with live hover status tooltip, taskbar-aware floating popover (`Ctrl+O` to open Full Window, double-click tray to open Full Window), close-to-tray background persistence until **Quit**, and silent `--hidden` **Launch at Login**.
+
+---
+
+## Installing Prebuilt Releases
+
+Download the latest release from GitHub Releases (each release ships with a unified `SHA256SUMS.txt`):
+
+### macOS
+- **`.dmg` installer** or **`.zip` archive** (`arm64`)
+- **macOS Gatekeeper note:** Unsigned or ad-hoc builds may require right-click → **Open** (or **System Settings → Privacy & Security → Open Anyway**) on first launch.
+
+### Windows 11 (`x64` & `arm64`)
+- **Inno Setup Wizard (`nxrpc-<version>-<arch>-setup.exe`):** Recommended. Installs per-user under `%LocalAppData%\Programs\nxrpc` without Administrator UAC elevation, lets you toggle **Start Menu** and **Desktop** shortcuts (both checked by default) plus an optional **Launch nxrpc** finish checkbox, registers the `npf71b963c1b7b6d119://` OAuth callback scheme, and cleanly removes shortcuts, protocol keys, and startup entries on uninstall.
+- **Portable Archive (`nxrpc-win32-<arch>-<version>.zip`):** Zero-install portable distribution — extract anywhere and run `nxrpc.exe`.
+- **Windows SmartScreen note:** Unsigned Windows installers and portable builds may trigger Windows Defender SmartScreen (*"Windows protected your PC"*). Click **More info → Run anyway** to continue.
 
 ---
 
@@ -42,28 +59,51 @@ Nintendo's Coral v4 API requires client attestation (`f` token) and binary reque
 1. **`nxapi-auth` Public Client ID:** Register a free **Public** OAuth client (scopes `ca:gf ca:er ca:dr`) at [`https://nxapi-auth.fancy.org.uk/`](https://nxapi-auth.fancy.org.uk/) and paste its Client ID in Onboarding or Settings (or pass `NXAPI_AUTH_CLIENT_ID` in your environment).
 2. **Discord Application ID(s):** Create one or two apps at [`https://discord.com/developers/applications`](https://discord.com/developers/applications) named **`Nintendo Switch`** and/or **`Nintendo Switch 2`** and paste their Application IDs into **Activity & System Settings**.
 
-### 3. Run Locally or Package for macOS
+### 3. Run Locally or Package (macOS & Windows 11)
 
-Requires **Node.js 20+** and **macOS**.
+Requires **Node.js 22+** (or 20+) on **macOS** or **Windows 11 (`x64` / `arm64`)**.
+
+On Windows, install **Inno Setup 6** before building `-setup.exe` installers:
+
+```powershell
+winget install JRSoftware.InnoSetup
+```
+
+Install dependencies and launch in development mode:
 
 ```bash
 npm install
 npm start
 ```
 
-Build a distributable macOS `.dmg` and `.zip` (output in `out/make/`):
+Run typechecking, automated tests, or packaged smoke verification:
+
+```bash
+npm run typecheck
+npm test
+npm run package
+npm run smoke
+```
+
+Build distributables (output in `out/make/` — `.dmg` + `.zip` on macOS, Inno Setup `-setup.exe` + portable `.zip` on Windows):
 
 ```bash
 npm run make
 ```
 
-Run typechecking, automated tests, or prepare a local verified release (`.dmg`, `.zip`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` without auto-pushing):
+Prepare a local verified release (`SHA256SUMS.txt` and cross-platform `RELEASE_NOTES.md`, never auto-pushes):
 
 ```bash
-npm run typecheck
-npm test
 npm run release
+# On Windows, optionally build both x64 and arm64 locally:
+node scripts/release.mjs --arch=x64,arm64
 ```
+
+### Local Windows 11 VM Verification (e.g. VMware Fusion ARM64)
+1. Install Node.js 22+ and Inno Setup (`winget install JRSoftware.InnoSetup`) inside the Windows 11 VM.
+2. Run `npm install`, `npm run typecheck`, `npm test`, and `npm start` to verify dev startup, dark integrated title bar, theme-aware tray icon, taskbar-aware popover, system-browser `npf71b963c1b7b6d119://` OAuth redirect, and Discord Desktop IPC.
+3. Run `npm run package && npm run smoke` to verify the packaged `.exe` sandbox, non-template tray icon, hidden **Show in Dock** setting, and single-instance lock.
+4. Run `npm run make` (or `npm run release`) and test the generated `-setup.exe` wizard (Start Menu & Desktop shortcut toggles, Finish-page launch, **Launch at Login** `--hidden` startup, uninstall cleanup) alongside the portable `.zip`.
 
 ---
 
@@ -73,6 +113,7 @@ npm run release
 - [GLOSSARY.md](./GLOSSARY.md) — Canonical domain terminology
 - [docs/adr/0001-watcher-account-observation.md](./docs/adr/0001-watcher-account-observation.md) — Secondary `Watcher Account` observation & playtime stripping
 - [docs/adr/0002-pluggable-f-token-provider.md](./docs/adr/0002-pluggable-f-token-provider.md) — Clean-room Coral v4 + `nxapi-znca-api` / `nxapi-auth` architecture
+- [docs/adr/0003-windows-packaging-and-shell-lifecycle.md](./docs/adr/0003-windows-packaging-and-shell-lifecycle.md) — Custom Inno Setup Forge Maker & macOS/Windows startup lifecycle
 
 ---
 

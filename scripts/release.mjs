@@ -1,25 +1,34 @@
 #!/usr/bin/env node
 /**
- * Local release preparation script for nxrpc.
+ * Cross-platform local release preparation & CI summary script for nxrpc.
  *
  * Verifies git hygiene, version alignment, TypeScript typecheck, Vitest suite,
- * Electron Forge macOS packaging (.dmg + .zip), Info.plist URL scheme registration,
- * DMG integrity (`hdiutil verify`), SHA-256 checksums, and GitHub release notes.
+ * Electron Forge packaging (macOS .dmg + .zip, Windows Inno Setup -setup.exe + portable .zip),
+ * platform bundle metadata/integrity checks, SHA-256 checksums, and cross-platform release notes.
  *
  * Never runs `git push` automatically — prints exact manual push commands at the end.
  *
  * Usage:
  *   npm run release
- *   npm run release -- --version 1.0.1 --commit --tag
+ *   npm run release -- --arch x64
+ *   npm run release -- --arch x64,arm64
+ *   npm run release -- --version 1.1.0 --commit --tag
  *   npm run release -- --tag --force-tag
  *   npm run release -- --skip-make
+ *   node scripts/release.mjs --aggregate-dir release-artifacts --out-dir release-summary --require-platforms macos,windows
  */
 
-import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  assertRequiredPlatforms,
+  discoverReleaseArtifacts,
+  formatSizeMb,
+  verifyWindowsPackagedBundles,
+  writeReleaseSummary,
+} from './release-lib.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE_JSON_PATH = path.join(ROOT_DIR, 'package.json');
@@ -29,9 +38,20 @@ const OUT_DIR = path.join(ROOT_DIR, 'out');
 const MAKE_DIR = path.join(OUT_DIR, 'make');
 const NINTENDO_SCHEME = 'npf71b963c1b7b6d119';
 
+function splitCsvArg(value) {
+  return value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 function parseArgs(argv) {
   const opts = {
     version: null,
+    arches: [],
+    aggregateDir: null,
+    outDir: null,
+    requirePlatforms: [],
     commit: false,
     tag: false,
     forceTag: false,
@@ -49,6 +69,28 @@ function parseArgs(argv) {
       i += 1;
     } else if (arg.startsWith('--version=')) {
       opts.version = arg.slice('--version='.length);
+    } else if (arg === '--arch') {
+      const value = argv[i + 1] ?? '';
+      i += 1;
+      opts.arches.push(...splitCsvArg(value));
+    } else if (arg.startsWith('--arch=')) {
+      opts.arches.push(...splitCsvArg(arg.slice('--arch='.length)));
+    } else if (arg === '--aggregate-dir') {
+      opts.aggregateDir = argv[i + 1] ?? null;
+      i += 1;
+    } else if (arg.startsWith('--aggregate-dir=')) {
+      opts.aggregateDir = arg.slice('--aggregate-dir='.length);
+    } else if (arg === '--out-dir') {
+      opts.outDir = argv[i + 1] ?? null;
+      i += 1;
+    } else if (arg.startsWith('--out-dir=')) {
+      opts.outDir = arg.slice('--out-dir='.length);
+    } else if (arg === '--require-platforms') {
+      const value = argv[i + 1] ?? '';
+      i += 1;
+      opts.requirePlatforms.push(...splitCsvArg(value));
+    } else if (arg.startsWith('--require-platforms=')) {
+      opts.requirePlatforms.push(...splitCsvArg(arg.slice('--require-platforms='.length)));
     } else if (arg === '--commit') {
       opts.commit = true;
     } else if (arg === '--tag') {
@@ -68,19 +110,23 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`nxrpc release script (local only — never pushes)
+  console.log(`nxrpc release script (macOS & Windows — local only, never pushes)
 
 Usage:
   npm run release [-- [options]]
 
 Options:
-  --version <x.y.z>  Bump package.json, package-lock.json, and NXRPC_USER_AGENT
-  --commit           Commit the version bump when --version is provided
-  --tag              Create local annotated git tag v<version>
-  --force-tag        Create or move local annotated git tag v<version> to HEAD
-  --skip-make        Skip \`npm run make\` and artifact verification
-  --allow-dirty      Allow running with uncommitted working tree changes
-  -h, --help         Show this help text
+  --version <x.y.z>            Bump package.json, package-lock.json, and NXRPC_USER_AGENT
+  --arch <arch[,arch]>         Target architecture(s) to build (e.g. x64, arm64, or x64,arm64)
+  --commit                     Commit the version bump when --version is provided
+  --tag                        Create local annotated git tag v<version>
+  --force-tag                  Create or move local annotated git tag v<version> to HEAD
+  --skip-make                  Skip \`npm run make\` and artifact verification
+  --allow-dirty                Allow running with uncommitted working tree changes
+  --aggregate-dir <dir>        Aggregate already-built artifacts into SHA256SUMS.txt & RELEASE_NOTES.md
+  --out-dir <dir>              Output directory for --aggregate-dir summary files
+  --require-platforms <list>   Comma-separated required platforms for --aggregate-dir (e.g. macos,windows)
+  -h, --help                   Show this help text
 `);
 }
 
@@ -90,9 +136,25 @@ function runCommand(cmd, args, options = {}) {
     stdio: 'inherit',
     ...options,
   });
+  if (result.error) {
+    throw result.error;
+  }
   if (result.status !== 0) {
     throw new Error(`Command failed (${result.status}): ${cmd} ${args.join(' ')}`);
   }
+}
+
+function runNpm(args) {
+  const npmExecPath = process.env.npm_execpath;
+  if (npmExecPath && fs.existsSync(npmExecPath)) {
+    runCommand(process.execPath, [npmExecPath, ...args]);
+    return;
+  }
+  if (process.platform === 'win32') {
+    runCommand('npm.cmd', args, { shell: true });
+    return;
+  }
+  runCommand('npm', args);
 }
 
 function execCapture(cmd, args) {
@@ -160,39 +222,7 @@ function verifyVersionAlignment(expectedVersion) {
   }
 }
 
-function collectFiles(dir, predicate, acc = []) {
-  if (!fs.existsSync(dir)) return acc;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      collectFiles(fullPath, predicate, acc);
-    } else if (predicate(fullPath)) {
-      acc.push(fullPath);
-    }
-  }
-  return acc;
-}
-
-function sha256File(filePath) {
-  const hash = crypto.createHash('sha256');
-  const fd = fs.openSync(filePath, 'r');
-  try {
-    const buf = Buffer.alloc(1024 * 1024);
-    let bytesRead = 0;
-    while ((bytesRead = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
-      hash.update(buf.subarray(0, bytesRead));
-    }
-  } finally {
-    fs.closeSync(fd);
-  }
-  return hash.digest('hex');
-}
-
-function formatSizeMb(bytes) {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function verifyMacBundle(expectedVersion) {
+function verifyMacBundle(expectedVersion, targetArches) {
   if (process.platform !== 'darwin') {
     return;
   }
@@ -201,6 +231,9 @@ function verifyMacBundle(expectedVersion) {
   if (fs.existsSync(OUT_DIR)) {
     for (const entry of fs.readdirSync(OUT_DIR, { withFileTypes: true })) {
       if (!entry.isDirectory() || !entry.name.startsWith('nxrpc-darwin-')) continue;
+      if (targetArches.length > 0 && !targetArches.some((arch) => entry.name === `nxrpc-darwin-${arch}`)) {
+        continue;
+      }
       const appPath = path.join(OUT_DIR, entry.name, 'nxrpc.app');
       if (fs.existsSync(appPath)) {
         appBundles.push(appPath);
@@ -232,45 +265,42 @@ function verifyMacBundle(expectedVersion) {
   }
 }
 
-function generateReleaseSummary(version, tag, artifacts) {
-  const checksumLines = artifacts.map((item) => `${item.sha256}  ${item.filename}`);
-  const checksumsPath = path.join(MAKE_DIR, 'SHA256SUMS.txt');
-  fs.writeFileSync(checksumsPath, `${checksumLines.join('\n')}\n`, 'utf8');
+function runAggregateMode(opts) {
+  const pkg = readJson(PACKAGE_JSON_PATH);
+  const version = pkg.version;
+  const tag = `v${version}`;
+  validateSemver(version);
 
-  const artifactBullets = artifacts
-    .map((item) => `- \`${item.filename}\` (${formatSizeMb(item.sizeBytes)}) — SHA-256: \`${item.sha256}\``)
-    .join('\n');
+  const searchDir = path.resolve(ROOT_DIR, opts.aggregateDir);
+  const outDir = path.resolve(ROOT_DIR, opts.outDir ?? opts.aggregateDir);
+  const artifacts = discoverReleaseArtifacts(searchDir);
 
-  const notes = `# nxrpc ${tag}
+  if (artifacts.length === 0) {
+    throw new Error(`No release artifacts (.dmg, .zip, -setup.exe) found under ${searchDir}.`);
+  }
 
-Nintendo Switch & Nintendo Switch 2 Discord Rich Presence macOS menu bar companion.
+  if (opts.requirePlatforms.length > 0) {
+    assertRequiredPlatforms(artifacts, opts.requirePlatforms);
+  }
 
-## macOS Downloads
-
-${artifactBullets}
-
-> **First-launch note:** Local unsigned/ad-hoc builds may require right-click → **Open** (or **System Settings → Privacy & Security → Open Anyway**) on macOS Gatekeeper.
-
-## Quick Setup
-
-1. Launch **nxrpc** and accept the \`nxapi-znca-api\` disclosure (or configure your own self-hosted attestation URL).
-2. Paste your free **\`nxapi-auth\` Public Client ID** (from \`https://nxapi-auth.fancy.org.uk\`) and sign in with your secondary **Watcher Account**.
-3. Pick your **Target Profile** from the Watcher Account's friend list.
-4. In **Settings**, enter your optional Discord Application IDs for **Nintendo Switch** and **Nintendo Switch 2** so Discord displays the matching console name.
-
-See [README.md](https://github.com/JamesDelfini/nxrpc/blob/${tag}/README.md) and [docs/authentication.md](https://github.com/JamesDelfini/nxrpc/blob/${tag}/docs/authentication.md) for full details.
-`;
-
-  const releaseNotesPath = path.join(MAKE_DIR, 'RELEASE_NOTES.md');
-  fs.writeFileSync(releaseNotesPath, notes, 'utf8');
-
-  return { checksumsPath, releaseNotesPath };
+  const summaryPaths = writeReleaseSummary({ version, tag, artifacts, outDir });
+  console.log(`✔ Aggregated ${artifacts.length} release artifact(s) for ${tag}:`);
+  for (const item of artifacts) {
+    console.log(`  - [${item.platform}] ${item.filename} (${formatSizeMb(item.sizeBytes)})`);
+  }
+  console.log(`✔ Wrote ${path.relative(ROOT_DIR, summaryPaths.checksumsPath)}`);
+  console.log(`✔ Wrote ${path.relative(ROOT_DIR, summaryPaths.releaseNotesPath)}`);
 }
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     printHelp();
+    return;
+  }
+
+  if (opts.aggregateDir) {
+    runAggregateMode(opts);
     return;
   }
 
@@ -299,8 +329,8 @@ function main() {
   console.log(`✔ Release version aligned: ${version} (${tag})`);
 
   console.log('==> Step 3: Running typecheck and tests');
-  runCommand('npm', ['run', 'typecheck']);
-  runCommand('npm', ['test']);
+  runNpm(['run', 'typecheck']);
+  runNpm(['test']);
 
   if (opts.version && opts.commit) {
     console.log(`==> Step 4: Committing version bump (${tag})`);
@@ -320,36 +350,48 @@ function main() {
   let summaryPaths = null;
 
   if (!opts.skipMake) {
-    console.log('==> Step 6: Building macOS distributables (npm run make)');
+    const targetArches = opts.arches.length > 0 ? opts.arches : [process.arch];
+    const platformLabel = process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : process.platform;
+    console.log(`==> Step 6: Building ${platformLabel} distributables (arch: ${targetArches.join(', ')})`);
     fs.rmSync(MAKE_DIR, { recursive: true, force: true });
-    runCommand('npm', ['run', 'make']);
+
+    for (const arch of targetArches) {
+      runNpm(['run', 'make', '--', `--arch=${arch}`]);
+    }
 
     console.log('==> Step 7: Verifying packaged bundle and artifacts');
-    verifyMacBundle(version);
-
-    const artifactPaths = collectFiles(
-      MAKE_DIR,
-      (filePath) => filePath.endsWith('.dmg') || filePath.endsWith('.zip'),
-    ).sort();
-
-    if (artifactPaths.length === 0) {
-      throw new Error('No .dmg or .zip artifacts found under out/make.');
-    }
-
-    for (const artifactPath of artifactPaths) {
-      if (process.platform === 'darwin' && artifactPath.endsWith('.dmg')) {
-        runCommand('hdiutil', ['verify', artifactPath]);
+    if (process.platform === 'darwin') {
+      verifyMacBundle(version, targetArches);
+    } else if (process.platform === 'win32') {
+      const verifiedBundles = verifyWindowsPackagedBundles(OUT_DIR, targetArches);
+      for (const bundle of verifiedBundles) {
+        console.log(`✔ Verified Windows bundle & icon in ${path.relative(ROOT_DIR, bundle.bundleDir)}`);
       }
-      const stat = fs.statSync(artifactPath);
-      artifacts.push({
-        path: artifactPath,
-        filename: path.basename(artifactPath),
-        sizeBytes: stat.size,
-        sha256: sha256File(artifactPath),
-      });
     }
 
-    summaryPaths = generateReleaseSummary(version, tag, artifacts);
+    artifacts = discoverReleaseArtifacts(MAKE_DIR);
+    if (artifacts.length === 0) {
+      throw new Error('No .dmg, .zip, or -setup.exe artifacts found under out/make.');
+    }
+
+    if (process.platform === 'darwin') {
+      for (const artifact of artifacts) {
+        if (artifact.path.endsWith('.dmg')) {
+          runCommand('hdiutil', ['verify', artifact.path]);
+        }
+      }
+    } else if (process.platform === 'win32') {
+      const hasSetupExe = artifacts.some((item) => item.filename.toLowerCase().endsWith('-setup.exe'));
+      const hasPortableZip = artifacts.some((item) => item.filename.toLowerCase().endsWith('.zip'));
+      if (!hasSetupExe) {
+        throw new Error('Expected at least one Windows Inno Setup installer (*-setup.exe) under out/make.');
+      }
+      if (!hasPortableZip) {
+        throw new Error('Expected at least one Windows portable archive (*.zip) under out/make.');
+      }
+    }
+
+    summaryPaths = writeReleaseSummary({ version, tag, artifacts, outDir: MAKE_DIR });
   }
 
   const headSha = execCapture('git', ['rev-parse', '--short', 'HEAD']);

@@ -3,7 +3,7 @@
   "type": "module",
   "productName": "nxrpc",
   "version": "1.0.0",
-  "description": "Nintendo Switch Discord Rich Presence macOS menu bar companion",
+  "description": "Nintendo Switch & Switch 2 Discord Rich Presence companion for macOS and Windows",
   "homepage": "https://github.com/JamesDelfini/nxrpc",
   "repository": {
     "type": "git",

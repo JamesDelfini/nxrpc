@@ -27,14 +27,14 @@ Sign-in happens in two distinct stages:
 ### Stage A — Official Nintendo OAuth 2.0 PKCE (`accounts.nintendo.com`)
 - `nxrpc` talks **directly to Nintendo** using standard OAuth 2.0 PKCE (`response_type=session_token_code`, `npf71b963c1b7b6d119://auth`, scope `openid user user.birthday user.screenName`).
 - No third-party service is involved here.
-- Nintendo returns a long-lived `session_token`, which `nxrpc` encrypts immediately using macOS Keychain (`Electron safeStorage` async API, zero plaintext fallback).
+- Nintendo returns a long-lived `session_token`, which `nxrpc` encrypts immediately using OS credential encryption (macOS Keychain on macOS, Windows DPAPI on Windows via Electron's async `safeStorage` API — zero plaintext fallback).
 
 ### Stage B — Nintendo Coral v4 Login & Friend Polling (`api-lp1.znc.srv.nintendo.net`)
 Nintendo's Coral v4 API (`/v4/Account/Login`, `/v4/Account/GetToken`, `/v4/Friend/List`) enforces two client-side anti-tampering checks derived from Nintendo's official Switch Online Android app:
 1. **`f`-token attestation:** Login and token renewal require a signed `f` hash computed by native code inside the Nintendo Switch Online Android app for a specific NSO app version (e.g., `3.6.0`).
 2. **Binary request/response encryption:** Since June 2025 (NSO `3.0.1+`), all Coral v4 requests and responses use a non-standard binary `application/octet-stream` envelope tied to the active NSO app version. Plaintext JSON requests are rejected by Nintendo (`status 9427: Upgrade required`).
 
-Because embedding an Android runtime/emulator inside a lightweight macOS menu bar app is impractical, `nxrpc` delegates `f`-generation and Coral v4 binary encryption/decryption to an **`Attestation Provider`**:
+Because embedding an Android runtime/emulator inside a lightweight desktop companion app is impractical, `nxrpc` delegates `f`-generation and Coral v4 binary encryption/decryption to an **`Attestation Provider`**:
 - **Default hosted provider:** [`nxapi-znca-api`](https://github.com/samuelthomas2774/nxapi-znca-api) (`https://nxapi-znca-api.fancy.org.uk/api/znca`), maintained by the `nxapi` project.
 - **Why `nxapi-auth` is required:** To prevent abuse and keep the hosted service free, `nxapi-znca-api.fancy.org.uk` requires free OAuth 2.0 `client_credentials` Bearer tokens issued by [`nxapi-auth`](https://nxapi-auth.fancy.org.uk/) (discovered automatically via RFC 9728 `/.well-known/oauth-protected-resource` and RFC 8414 `/.well-known/oauth-authorization-server`, scopes `ca:gf ca:er ca:dr`).
 - **Clean-room MIT implementation:** `nxrpc` implements the documented HTTP and OAuth 2.0 protocol cleanly from scratch without bundling or linking `AGPL-3.0-or-later` `nxapi` packages.
@@ -45,7 +45,7 @@ Because embedding an Android runtime/emulator inside a lightweight macOS menu ba
 
 | Data Item | Where It Goes | Stored on Disk? |
 |---|---|---|
-| Nintendo `session_token` | **Only** `accounts.nintendo.com` | Encrypted in macOS Keychain (`auth-session.vault`, zero plaintext fallback). **Never** sent to any `Attestation Provider`. |
+| Nintendo `session_token` | **Only** `accounts.nintendo.com` | Encrypted with macOS Keychain / Windows DPAPI (`auth-session.vault`, zero plaintext fallback). **Never** sent to any `Attestation Provider`. |
 | Short-lived `id_token` & Coral access token | `accounts.nintendo.com`, Nintendo Coral v4, and your configured `Attestation Provider` (for `f` signing & binary encryption) | Coral access token stored encrypted in `auth-session.vault` only. |
 | Coral v4 `/v4/Friend/List` payloads | Nintendo Coral v4 ↔ your configured `Attestation Provider` (for binary encryption/decryption) | **Never** persisted to disk. |
 | `totalPlayTime` & `firstPlayedAt` | Stripped immediately during `/v4/Friend/List` parsing in Main | **Never** stored, logged, sent over IPC, or published to Discord. |

@@ -4,25 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findPackagedApp, validateSmokeReadyReport } from './smoke-lib.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = path.join(ROOT_DIR, 'out');
-
-function findPackagedMacApp() {
-  if (!fs.existsSync(OUT_DIR)) {
-    throw new Error(`Packaged output directory not found at ${OUT_DIR}. Run "npm run package" first.`);
-  }
-  const entries = fs.readdirSync(OUT_DIR, { withFileTypes: true });
-  for (const entry of entries) {
-    if (!entry.isDirectory() || !entry.name.startsWith('nxrpc-darwin-')) continue;
-    const appPath = path.join(OUT_DIR, entry.name, 'nxrpc.app');
-    const binaryPath = path.join(appPath, 'Contents', 'MacOS', 'nxrpc');
-    if (fs.existsSync(binaryPath)) {
-      return { appPath, binaryPath };
-    }
-  }
-  throw new Error(`No packaged nxrpc.app found under ${OUT_DIR}. Run "npm run package" first.`);
-}
 
 async function waitForCondition(predicate, timeoutMs, description) {
   const deadline = Date.now() + timeoutMs;
@@ -59,32 +44,49 @@ function waitForExit(child, label, timeoutMs = 15_000) {
   });
 }
 
+function verifyPackagedBundlePreLaunch({ platform, appPath, binaryPath }) {
+  if (platform === 'darwin') {
+    execFileSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath], {
+      stdio: 'pipe',
+    });
+    const entitlementsOutput = execFileSync(
+      'codesign',
+      ['--display', '--entitlements', ':-', appPath],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    assert.ok(
+      entitlementsOutput.includes('com.apple.security.cs.allow-jit'),
+      'Packaged app must carry com.apple.security.cs.allow-jit entitlement',
+    );
+    assert.ok(
+      entitlementsOutput.includes('com.apple.security.cs.allow-unsigned-executable-memory'),
+      'Packaged app must carry com.apple.security.cs.allow-unsigned-executable-memory entitlement',
+    );
+    assert.ok(
+      !entitlementsOutput.includes('com.apple.security.app-sandbox'),
+      'Packaged app must not enable com.apple.security.app-sandbox',
+    );
+    return;
+  }
+
+  if (platform === 'win32') {
+    assert.ok(fs.statSync(binaryPath).size > 0, 'Packaged Windows nxrpc.exe must be non-empty');
+    const iconResourcePath = path.join(appPath, 'resources', 'nxrpc.ico');
+    assert.ok(
+      fs.existsSync(iconResourcePath) && fs.statSync(iconResourcePath).size > 0,
+      `Packaged Windows bundle must include ${iconResourcePath}`,
+    );
+  }
+}
+
 async function main() {
-  const { appPath, binaryPath } = findPackagedMacApp();
+  const located = findPackagedApp(OUT_DIR, process.platform, process.arch);
+  const { platform, appPath, binaryPath } = located;
 
-  // 1. Verify macOS code signature and Hardened Runtime entitlements on packaged .app bundle
-  execFileSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath], {
-    stdio: 'pipe',
-  });
-  const entitlementsOutput = execFileSync(
-    'codesign',
-    ['--display', '--entitlements', ':-', appPath],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  assert.ok(
-    entitlementsOutput.includes('com.apple.security.cs.allow-jit'),
-    'Packaged app must carry com.apple.security.cs.allow-jit entitlement',
-  );
-  assert.ok(
-    entitlementsOutput.includes('com.apple.security.cs.allow-unsigned-executable-memory'),
-    'Packaged app must carry com.apple.security.cs.allow-unsigned-executable-memory entitlement',
-  );
-  assert.ok(
-    !entitlementsOutput.includes('com.apple.security.app-sandbox'),
-    'Packaged app must not enable com.apple.security.app-sandbox',
-  );
+  // 1. Verify OS-specific packaged bundle invariants
+  verifyPackagedBundlePreLaunch(located);
 
-  // 2. Launch packaged .app in isolated smoke mode with temp userData directory
+  // 2. Launch packaged app in isolated smoke mode with temp userData directory
   const smokeTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-smoke-'));
   const reportPath = path.join(smokeTempDir, 'smoke-report.json');
   const quitFlagPath = `${reportPath}.quit`;
@@ -118,65 +120,7 @@ async function main() {
       return report && report.phase === 'ready' ? report : null;
     }, 20_000, `packaged app readiness report (logs: ${primaryLogs.join('')})`);
 
-    assert.equal(readyReport.isPackaged, true, 'Packaged bundle must report app.isPackaged === true');
-    assert.equal(readyReport.userDataPath, smokeTempDir, 'Smoke mode must use isolated temp userData dir');
-
-    // Verify sandbox: true, contextIsolation: true, nodeIntegration: false on every BrowserWindow
-    assert.equal(readyReport.windows.length, 2, 'Expected full and popover BrowserWindows');
-    for (const win of readyReport.windows) {
-      assert.equal(win.sandbox, true, `${win.kind} BrowserWindow must enforce sandbox: true`);
-      assert.equal(
-        win.contextIsolation,
-        true,
-        `${win.kind} BrowserWindow must enforce contextIsolation: true`,
-      );
-      assert.equal(
-        win.nodeIntegration,
-        false,
-        `${win.kind} BrowserWindow must enforce nodeIntegration: false`,
-      );
-      assert.equal(win.initialVisible, false, `${win.kind} window must stay hidden on boot`);
-    }
-    assert.ok(readyReport.tabMetrics.length >= 2, 'Expected OS process metrics for both renderers');
-    for (const metric of readyReport.tabMetrics) {
-      assert.equal(metric.sandboxed, true, `Renderer pid ${metric.pid} must be OS-sandboxed`);
-    }
-
-    // Verify monochrome template tray icon registration
-    assert.equal(readyReport.trays.length, 1, 'Expected one monochrome tray icon registered');
-    assert.equal(readyReport.trays[0].isTemplateImage, true, 'Tray icon must be a macOS template image');
-    assert.deepEqual(readyReport.trays[0].representations, [
-      { width: 18, height: 18, scaleFactor: 1, isPng: true },
-      { width: 36, height: 36, scaleFactor: 2, isPng: true },
-    ]);
-
-    // Verify real contextBridge API (window.nxrpc) inside both Full Window and Popover renderers
-    const fw = readyReport.fullWindowCheck;
-    assert.equal(fw.hasProcess, false, 'Full Window must not expose Node process');
-    assert.equal(fw.hasRequire, false, 'Full Window must not expose Node require');
-    assert.equal(fw.hasBridge, true, 'Full Window must expose window.nxrpc contextBridge API');
-    assert.equal(fw.hasPreviewStubBridge, false, 'Full Window must not expose Preview Mode Stub bridge');
-    assert.equal(fw.initialAuthStatus, 'unauthenticated');
-    assert.equal(fw.initialPreviewMode, 'idle');
-    assert.equal(fw.initialGameName, null);
-    assert.equal(fw.initialGracePeriodSec, 180);
-    assert.equal(fw.updatedPublishRpc, false);
-    assert.equal(fw.updatedShowInDock, true);
-    assert.equal(fw.updatedPreviewMode, 'paused');
-    assert.equal(fw.gracePeriodAfterUpdate, 120);
-    assert.equal(fw.restoredShowInDock, false);
-    assert.equal(fw.dockCheckedAfterToggle, 'true');
-    assert.equal(fw.launchChecked, 'false');
-    assert.equal(fw.hasExpectedText, true, 'Full Window UI must render settings controls');
-    assert.equal(fw.leaksPlaytime, false, 'Full Window must never expose playtime fields');
-
-    const pv = readyReport.popoverCheck;
-    assert.equal(pv.hasProcess, false, 'Popover must not expose Node process');
-    assert.equal(pv.hasRequire, false, 'Popover must not expose Node require');
-    assert.equal(pv.hasBridge, true, 'Popover must expose window.nxrpc contextBridge API');
-    assert.equal(pv.gracePeriodSec, 180, 'Popover must receive updated shell state over real IPC');
-    assert.equal(pv.hasDockSwitchInPopover, false, 'Popover must not display Show in Dock switch');
-    assert.equal(pv.hasLaunchSwitchInPopover, false, 'Popover must not display Launch at Login switch');
+    validateSmokeReadyReport(readyReport, { platform, smokeTempDir });
 
     // 3. Verify app.requestSingleInstanceLock() by spawning a second instance against same userData dir
     const secondChild = spawn(binaryPath, [], {
@@ -212,6 +156,7 @@ async function main() {
       JSON.stringify(
         {
           smokePassed: true,
+          platform,
           appPath,
           windowsChecked: readyReport.windows.length,
           sandboxedRenderers: readyReport.tabMetrics.length,
@@ -224,7 +169,11 @@ async function main() {
     );
   } finally {
     if (primaryChild && !primaryChild.killed) {
-      primaryChild.kill('SIGKILL');
+      if (process.platform === 'win32') {
+        primaryChild.kill();
+      } else {
+        primaryChild.kill('SIGKILL');
+      }
     }
     fs.rmSync(smokeTempDir, { recursive: true, force: true });
   }
