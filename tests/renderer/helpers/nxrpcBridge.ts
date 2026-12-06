@@ -120,6 +120,7 @@ export function makeAppShellState(
   };
 
   return {
+    platform: 'darwin',
     preview:
       mode === 'idle' && !overrides.preview
         ? {

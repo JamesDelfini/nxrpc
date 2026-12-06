@@ -15,6 +15,12 @@ import { createSwitchTemplateRepresentations } from './trayIcon';
 const POPOVER_WIDTH = 344;
 const POPOVER_HEIGHT = 368;
 const POPOVER_SCREEN_MARGIN = 8;
+const HIDDEN_STARTUP_ARG = '--hidden';
+const WINDOWS_TITLE_BAR_OVERLAY = {
+  color: '#191c25',
+  symbolColor: '#f2f4f8',
+  height: 40,
+} as const;
 
 function computePopoverBounds(trayBounds: Rectangle, workArea: Rectangle): Rectangle {
   const centeredX = Math.round(trayBounds.x + trayBounds.width / 2 - POPOVER_WIDTH / 2);
@@ -66,8 +72,21 @@ export async function createAppRuntime(
     launchAtLogin: persistedConfig.launchAtLogin ?? false,
   };
 
-  host.setDockVisible(settings.showInDock);
-  host.setLaunchAtLogin(settings.launchAtLogin);
+  const isWindows = host.platform === 'win32';
+  const isMac = host.platform === 'darwin';
+  const startHiddenOnWindows = isWindows && host.getStartupArgs().includes(HIDDEN_STARTUP_ARG);
+  const syncLaunchAtLogin = (enabled: boolean): void => {
+    if (isWindows) {
+      host.setLaunchAtLogin(enabled, { args: [HIDDEN_STARTUP_ARG] });
+    } else {
+      host.setLaunchAtLogin(enabled);
+    }
+  };
+
+  if (isMac) {
+    host.setDockVisible(settings.showInDock);
+  }
+  syncLaunchAtLogin(settings.launchAtLogin);
 
   const webPreferences = {
     preload: options.preloadPath,
@@ -86,7 +105,15 @@ export async function createAppRuntime(
     frame: true,
     resizable: true,
     title: 'nxrpc',
-    titleBarStyle: 'hiddenInset',
+    ...(isWindows
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: { ...WINDOWS_TITLE_BAR_OVERLAY },
+          autoHideMenuBar: true,
+        }
+      : {
+          titleBarStyle: 'hiddenInset' as const,
+        }),
     webPreferences,
   });
 
@@ -173,6 +200,7 @@ export async function createAppRuntime(
     const pollingSnapshot = pollingController.getSnapshot();
     const discordIds = discordController.getClientIds();
     return {
+      platform: host.platform,
       preview: toPresencePreviewState(pollingSnapshot.previewBase, settings),
       settings: { ...settings },
       auth: authSnapshot.auth,
@@ -256,11 +284,11 @@ export async function createAppRuntime(
       }
     }
     settings = nextSettings;
-    if (settings.showInDock !== prevShowInDock) {
+    if (isMac && settings.showInDock !== prevShowInDock) {
       host.setDockVisible(settings.showInDock);
     }
     if (settings.launchAtLogin !== prevLaunchAtLogin) {
-      host.setLaunchAtLogin(settings.launchAtLogin);
+      syncLaunchAtLogin(settings.launchAtLogin);
     }
     if (
       settings.showInDock !== prevShowInDock ||
@@ -424,6 +452,10 @@ export async function createAppRuntime(
   });
 
   await Promise.all([fullWindow.loadView('full'), popoverWindow.loadView('popover')]);
+
+  if (isWindows && !startHiddenOnWindows) {
+    openFullWindow();
+  }
 
   return {
     openFullWindow,

@@ -386,7 +386,15 @@ body,
   -webkit-app-region: drag;
 }
 
-.fw-header button {
+.fw-shell.fw-platform-win32 .fw-header {
+  min-height: 40px;
+  padding: 14px 156px 14px 22px;
+  background: #191c25;
+}
+
+.fw-header button,
+.fw-header a,
+.fw-header-actions {
   -webkit-app-region: no-drag;
 }
 

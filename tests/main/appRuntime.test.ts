@@ -79,6 +79,132 @@ describe('createAppRuntime', () => {
 
     expect(fullEntry!.win.isVisible()).toBe(true);
     expect(fullEntry!.win.focusedCount).toBe(1);
+    expect(fullEntry!.options.titleBarStyle).toBe('hiddenInset');
+    expect(fullEntry!.options.titleBarOverlay).toBeUndefined();
+    expect(fullEntry!.options.autoHideMenuBar).toBeUndefined();
+    expect(runtime.getState().platform).toBe('darwin');
+  });
+
+  it('opens and focuses Full Window on normal Windows launch with dark titleBarOverlay and disabled menu bar', async () => {
+    const harness = createRuntimeTestHarness({
+      platform: 'win32',
+      startupArgs: ['C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe'],
+    });
+    createdTempDirs.push(harness.dataDir);
+
+    const runtime = (await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(runtime);
+
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
+    const popoverEntry = harness.createdWindows.find((w) => w.options.kind === 'popover')!;
+
+    expect(runtime.getState().platform).toBe('win32');
+    expect(runtime.getState().fullWindowVisible).toBe(true);
+    expect(fullEntry.win.isVisible()).toBe(true);
+    expect(fullEntry.win.focusedCount).toBe(1);
+    expect(popoverEntry.win.isVisible()).toBe(false);
+    expect(fullEntry.options.titleBarStyle).toBe('hidden');
+    expect(fullEntry.options.titleBarOverlay).toEqual({
+      color: '#191c25',
+      symbolColor: '#f2f4f8',
+      height: 40,
+    });
+    expect(fullEntry.options.autoHideMenuBar).toBe(true);
+    expect(harness.dockCalls).toEqual([]);
+  });
+
+  it('starts minimized to tray on Windows when launched with --hidden and keeps polling and Discord IPC active after closing Full Window until Quit', async () => {
+    let currentGameName = 'Mario Kart World';
+
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const zncaRes = handleZncaV4TestRequest(url, init);
+      if (zncaRes) return zncaRes;
+      if (url === 'https://api-lp1.znc.srv.nintendo.net/v4/Friend/List') {
+        return encodeCoralTestBinary({
+          status: 0,
+          result: {
+            friends: [
+              {
+                nsaId: 'nsa-target',
+                name: 'Alex Switch',
+                imageUri: null,
+                presence: {
+                  state: 'PLAYING',
+                  updatedAt: 1_700_000_000,
+                  logoutAt: 0,
+                  platform: 'Switch 2',
+                  game: {
+                    name: currentGameName,
+                    imageUri: 'https://img-eshop.cdn.nintendo.net/i/mkw.jpg',
+                    shopUri: 'https://ec.nintendo.com/title_detail/mkw',
+                    sysDescription: 'Online',
+                    totalPlayTime: 1200,
+                    firstPlayedAt: 1_600_000_000,
+                  },
+                },
+              },
+            ],
+          },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const harness = createRuntimeTestHarness({
+      platform: 'win32',
+      startupArgs: ['C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe', '--hidden'],
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+      fetchImpl: mockFetch,
+    });
+    createdTempDirs.push(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir, {
+      targetNsaId: 'nsa-target',
+      discordSwitchClientId: '111111111111111111',
+    });
+
+    const runtime = (await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      fetch: mockFetch,
+      discordTransport: harness.discordTransport,
+    }))!;
+
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
+    expect(fullEntry.win.isVisible()).toBe(false);
+    expect(fullEntry.win.focusedCount).toBe(0);
+    expect(runtime.getState().fullWindowVisible).toBe(false);
+    expect(runtime.getState().preview.mode).toBe('live');
+
+    // Open Full Window (e.g. second-instance launch) then close it -> hides to tray without quitting
+    harness.triggerSecondInstance();
+    expect(fullEntry.win.isVisible()).toBe(true);
+    fullEntry.win.close();
+    expect(fullEntry.win.isDestroyed()).toBe(false);
+    expect(fullEntry.win.isVisible()).toBe(false);
+    expect(harness.getQuitCount()).toBe(0);
+
+    harness.triggerWindowAllClosed();
+    expect(harness.getQuitCount()).toBe(0);
+
+    // Polling and Discord IPC continue running while hidden in tray
+    currentGameName = 'Splatoon 3';
+    const polled = await harness.invoke<AppShellState>(IPC_CHANNELS.POLL_NOW);
+    expect(polled.preview.gameName).toBe('Splatoon 3');
+    expect(harness.discordEvents.at(-1)).toEqual({
+      type: 'set',
+      activity: expect.objectContaining({ details: 'Splatoon 3' }),
+    });
+
+    // Explicit Quit disconnects Discord IPC, destroys tray and windows, and exits
+    const disconnectsBeforeQuit = harness.disconnectCalls.length;
+    runtime.quit();
+    expect(harness.disconnectCalls.length).toBeGreaterThan(disconnectsBeforeQuit);
+    expect(harness.discordTransport.isConnected()).toBe(false);
+    expect(harness.createdTrays[0]!.destroyed).toBe(true);
+    expect(fullEntry.win.isDestroyed()).toBe(true);
+    expect(harness.getQuitCount()).toBe(1);
   });
 
   it('enforces sandbox, contextIsolation, and nodeIntegration:false on every BrowserWindow', async () => {

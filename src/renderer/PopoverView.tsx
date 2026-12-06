@@ -50,10 +50,11 @@ export function PopoverView({
   onHidePopover,
   onQuit,
 }: PopoverViewProps) {
-  const { preview, settings, auth, target } = shellState;
+  const { platform, preview, settings, auth, target } = shellState;
   const presentation = getPreviewPresentation(preview, nowMs);
   const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
   const authBannerText = getPopoverBannerText(shellState);
+  const openWindowShortcut = platform === 'darwin' ? '⌘O' : 'Ctrl+O';
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -123,7 +124,7 @@ export function PopoverView({
 
       <div className="popover-footer">
         <button type="button" className="footer-btn" onClick={onOpenFullWindow}>
-          Open Full Window <span className="kbd">⌘O</span>
+          Open Full Window <span className="kbd">{openWindowShortcut}</span>
         </button>
         <button type="button" className="footer-btn" onClick={onQuit}>
           Quit

@@ -211,4 +211,21 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     });
     expect(screen.queryByRole('img', { name: 'Mario Kart World' })).not.toBeInTheDocument();
   });
+
+  it('renders Ctrl+O shortcut hint on Windows and triggers Open Full Window on Ctrl+O', async () => {
+    const user = userEvent.setup();
+    const { api } = installNxrpcBridge({
+      ...makePopoverState('live'),
+      platform: 'win32',
+    });
+
+    render(<App view="popover" />);
+
+    const openBtn = await screen.findByRole('button', { name: /Open Full Window/i });
+    expect(openBtn).toHaveTextContent('Ctrl+O');
+    expect(openBtn).not.toHaveTextContent('⌘O');
+
+    await user.keyboard('{Control>}o{/Control}');
+    expect(api.openFullWindow).toHaveBeenCalledTimes(1);
+  });
 });

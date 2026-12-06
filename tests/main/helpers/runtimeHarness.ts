@@ -16,7 +16,7 @@ import type {
   TemplateImageRepresentation,
   TrayMenuItem,
 } from '../../../src/main/electronHost';
-import type { AppShellState, AppWindowKind } from '../../../src/shared/types';
+import type { AppPlatform, AppShellState, AppWindowKind } from '../../../src/shared/types';
 import { IPC_CHANNELS } from '../../../src/shared/ipc';
 
 export interface FakeOAuthWindowRecord {
@@ -45,6 +45,8 @@ export interface FakeHostTray extends HostTray {
 }
 
 export interface RuntimeHarnessOptions {
+  platform?: AppPlatform;
+  startupArgs?: string[];
   dataDir?: string;
   singleInstanceLock?: boolean;
   encryptionAvailable?: boolean;
@@ -77,6 +79,7 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
 
   const dockCalls: boolean[] = [];
   const loginItemCalls: boolean[] = [];
+  const loginItemCallDetails: Array<{ enabled: boolean; args?: string[] }> = [];
   const registeredProtocols: string[] = [];
   const openedExternalUrls: string[] = [];
   const clearedPartitions: string[] = [];
@@ -160,6 +163,8 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   };
 
   const host: ElectronHost = {
+    platform: options.platform ?? 'darwin',
+    getStartupArgs: () => [...(options.startupArgs ?? [])],
     requestSingleInstanceLock: () => options.singleInstanceLock ?? true,
     onSecondInstance: (fn) => {
       secondInstanceListener = fn;
@@ -183,8 +188,12 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     setDockVisible: (visible) => {
       dockCalls.push(visible);
     },
-    setLaunchAtLogin: (enabled) => {
+    setLaunchAtLogin: (enabled, loginOptions) => {
       loginItemCalls.push(enabled);
+      loginItemCallDetails.push({
+        enabled,
+        ...(loginOptions?.args ? { args: [...loginOptions.args] } : {}),
+      });
     },
     createWindow,
     createOAuthWindow: (winOpts): HostOAuthWindow => {
@@ -363,6 +372,7 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     fetchImpl: options.fetchImpl ?? vi.fn(async () => new Response('{}', { status: 500 })),
     dockCalls,
     loginItemCalls,
+    loginItemCallDetails,
     registeredProtocols,
     openedExternalUrls,
     clearedPartitions,

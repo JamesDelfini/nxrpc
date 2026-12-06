@@ -50,6 +50,7 @@ export function FullWindowView({
 }: FullWindowViewProps) {
   const [payloadOpen, setPayloadOpen] = useState(false);
   const {
+    platform,
     preview,
     settings,
     auth,
@@ -75,8 +76,13 @@ export function FullWindowView({
         ? `${preview.targetName} · ${presentation.presenceLabel} · Synced ${syncedAgo}s ago`
         : `Select a Target Profile · Synced ${syncedAgo}s ago`;
 
+  const isWindows = platform === 'win32';
+
   return (
-    <div className="fw-shell">
+    <div
+      className={`fw-shell ${isWindows ? 'fw-platform-win32' : 'fw-platform-darwin'}`}
+      data-platform={platform}
+    >
       <header className="fw-header">
         <div className="fw-brand">
           <span className={`dot ${isAuthenticated ? presentation.dotClass : 'idle'}`} />
@@ -181,6 +187,7 @@ export function FullWindowView({
           <ActivityToggleList
             settings={settings}
             includeSystemToggles
+            platform={platform}
             onUpdateSettings={onUpdateSettings}
           />
           <OptionalSettingForm

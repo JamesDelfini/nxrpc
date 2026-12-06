@@ -1,9 +1,15 @@
-import type { AppWindowKind } from '../shared/types';
+import type { AppPlatform, AppWindowKind } from '../shared/types';
 
 export interface Rectangle {
   x: number;
   y: number;
   width: number;
+  height: number;
+}
+
+export interface HostTitleBarOverlay {
+  color: string;
+  symbolColor: string;
   height: number;
 }
 
@@ -19,8 +25,10 @@ export interface HostWindowOptions {
   transparent?: boolean;
   alwaysOnTop?: boolean;
   skipTaskbar?: boolean;
+  autoHideMenuBar?: boolean;
   title: string;
   titleBarStyle?: 'default' | 'hidden' | 'hiddenInset';
+  titleBarOverlay?: boolean | HostTitleBarOverlay;
   webPreferences: {
     preload: string;
     sandbox: true;
@@ -105,7 +113,13 @@ export interface HostSafeStorage {
   decryptStringAsync: (encrypted: Buffer) => Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
+export interface LaunchAtLoginOptions {
+  args?: string[];
+}
+
 export interface ElectronHost {
+  platform: AppPlatform;
+  getStartupArgs: () => string[];
   requestSingleInstanceLock: () => boolean;
   onSecondInstance: (listener: (argv?: string[]) => void) => void;
   onOpenUrl?: (listener: (url: string) => void) => void;
@@ -114,7 +128,7 @@ export interface ElectronHost {
   onWindowAllClosed: (listener: () => void) => void;
   quit: () => void;
   setDockVisible: (visible: boolean) => void;
-  setLaunchAtLogin: (enabled: boolean) => void;
+  setLaunchAtLogin: (enabled: boolean, options?: LaunchAtLoginOptions) => void;
   createWindow: (options: HostWindowOptions) => HostWindow;
   createOAuthWindow: (options: OAuthWindowOptions) => HostOAuthWindow;
   createTemplateImage: (representations: TemplateImageRepresentation[]) => HostImage;

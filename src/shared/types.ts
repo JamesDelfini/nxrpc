@@ -80,6 +80,8 @@ export interface PresencePreviewState extends PresencePreviewBaseFields {
   outgoingDiscordPayload: Record<string, unknown> | null;
 }
 
+export type AppPlatform = 'darwin' | 'win32' | (string & {});
+
 export type AppWindowKind = 'popover' | 'full';
 
 export type AuthSessionStatus =
@@ -120,6 +122,7 @@ export interface PollingState {
 }
 
 export interface AppShellState {
+  platform: AppPlatform;
   preview: PresencePreviewState;
   settings: ActivityToggleSettings;
   auth: AuthSessionState;

@@ -145,6 +145,60 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     expect(h3.loginItemCalls).toEqual([false]);
   });
 
+  it('registers Windows Launch at Login with --hidden startup argument and reconciles across restart without Dock calls', async () => {
+    const h1 = createRuntimeTestHarness({
+      platform: 'win32',
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
+    tempDirs.push(h1.dataDir);
+
+    const rt1 = (await createAppRuntime(h1.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: h1.dataDir,
+      discordTransport: h1.discordTransport,
+    }))!;
+
+    expect(h1.dockCalls).toEqual([]);
+    expect(h1.loginItemCallDetails).toEqual([{ enabled: false, args: ['--hidden'] }]);
+
+    const enabledState = await h1.invoke(IPC_CHANNELS.UPDATE_SETTINGS, { launchAtLogin: true });
+    expect(enabledState.settings.launchAtLogin).toBe(true);
+    expect(h1.loginItemCallDetails).toEqual([
+      { enabled: false, args: ['--hidden'] },
+      { enabled: true, args: ['--hidden'] },
+    ]);
+    rt1.quit();
+
+    const h2 = createRuntimeTestHarness({
+      platform: 'win32',
+      startupArgs: ['nxrpc.exe', '--hidden'],
+      dataDir: h1.dataDir,
+      discordConnected: true,
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
+    const rt2 = (await createAppRuntime(h2.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: h1.dataDir,
+      discordTransport: h2.discordTransport,
+    }))!;
+
+    expect(rt2.getState().settings.launchAtLogin).toBe(true);
+    expect(rt2.getState().fullWindowVisible).toBe(false);
+    expect(h2.loginItemCallDetails).toEqual([{ enabled: true, args: ['--hidden'] }]);
+    expect(h2.dockCalls).toEqual([]);
+
+    const disabledState = await h2.invoke(IPC_CHANNELS.UPDATE_SETTINGS, { launchAtLogin: false });
+    expect(disabledState.settings.launchAtLogin).toBe(false);
+    expect(h2.loginItemCallDetails).toEqual([
+      { enabled: true, args: ['--hidden'] },
+      { enabled: false, args: ['--hidden'] },
+    ]);
+    activeRuntimes.push(rt2);
+  });
+
   it('opens dynamic native tray context menu with Open Full Window, Pause / Resume RPC, Poll Now, and Quit', async () => {
     let currentGameName = 'Mario Kart World';
     let currentShopUri = 'https://ec.nintendo.com/title_detail/mkw';

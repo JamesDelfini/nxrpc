@@ -1,4 +1,4 @@
-import type { ActivityToggleSettings } from '../../shared/types';
+import type { ActivityToggleSettings, AppPlatform } from '../../shared/types';
 
 interface ToggleSwitchProps {
   label: string;
@@ -38,16 +38,22 @@ const SYSTEM_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: str
 interface ActivityToggleListProps {
   settings: ActivityToggleSettings;
   includeSystemToggles?: boolean;
+  platform?: AppPlatform;
   onUpdateSettings: (patch: Partial<ActivityToggleSettings>) => void;
 }
 
 export function ActivityToggleList({
   settings,
   includeSystemToggles = false,
+  platform = 'darwin',
   onUpdateSettings,
 }: ActivityToggleListProps) {
+  const systemItems =
+    platform === 'darwin'
+      ? SYSTEM_TOGGLE_ITEMS
+      : SYSTEM_TOGGLE_ITEMS.filter((item) => item.key !== 'showInDock');
   const items = includeSystemToggles
-    ? [...ACTIVITY_TOGGLE_ITEMS, ...SYSTEM_TOGGLE_ITEMS]
+    ? [...ACTIVITY_TOGGLE_ITEMS, ...systemItems]
     : ACTIVITY_TOGGLE_ITEMS;
 
   return (

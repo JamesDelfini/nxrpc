@@ -373,4 +373,38 @@ describe('Full Window shell via window.nxrpc seam', () => {
     const githubLink = fullScope.getByRole('link', { name: /GitHub/i });
     expect(githubLink).toHaveAttribute('href', 'https://github.com/JamesDelfini/nxrpc');
   });
+
+  it('hides macOS-only Show in Dock on Windows while keeping Launch at Login, activity toggles, and Windows header chrome framing', async () => {
+    const user = userEvent.setup();
+    const { api } = installNxrpcBridge(
+      makeAppShellState('live', {
+        platform: 'win32',
+      }),
+    );
+
+    const { container } = render(<App view="full" />);
+
+    expect(await screen.findByRole('heading', { name: 'Activity & System Settings' })).toBeInTheDocument();
+    const shell = container.querySelector('.fw-shell');
+    expect(shell).toHaveAttribute('data-platform', 'win32');
+    expect(shell).toHaveClass('fw-platform-win32');
+
+    expect(screen.queryByRole('switch', { name: 'Show in Dock' })).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Publish to Discord' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Show sysDescription' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Show GitHub Button' })).toBeInTheDocument();
+
+    const launchSwitch = screen.getByRole('switch', { name: 'Launch at Login' });
+    expect(launchSwitch).toHaveAttribute('aria-checked', 'false');
+    await user.click(launchSwitch);
+    expect(api.updateSettings).toHaveBeenCalledWith({ launchAtLogin: true });
+    expect(launchSwitch).toHaveAttribute('aria-checked', 'true');
+
+    const headerActions = container.querySelector('.fw-header-actions') as HTMLElement;
+    expect(within(headerActions).getByRole('link', { name: /GitHub/i })).toHaveAttribute(
+      'href',
+      'https://github.com/JamesDelfini/nxrpc',
+    );
+    expect(within(headerActions).getByRole('button', { name: /Poll Now/i })).toBeInTheDocument();
+  });
 });

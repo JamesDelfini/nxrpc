@@ -74,6 +74,8 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
   };
 
   return {
+    platform: process.platform,
+    getStartupArgs: () => [...process.argv],
     requestSingleInstanceLock: () => {
       if (lockResult === null) {
         lockResult = app.requestSingleInstanceLock();
@@ -124,10 +126,18 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         app.dock?.hide();
       }
     },
-    setLaunchAtLogin: (enabled) => {
+    setLaunchAtLogin: (enabled, loginOptions) => {
       if (process.platform !== 'darwin' && process.platform !== 'win32') return;
       if (process.env.NXRPC_SMOKE === '1') return;
       try {
+        if (process.platform === 'win32') {
+          const args = loginOptions?.args;
+          const current = app.getLoginItemSettings(args ? { args } : undefined);
+          if (current.openAtLogin !== enabled) {
+            app.setLoginItemSettings({ openAtLogin: enabled, ...(args ? { args } : {}) });
+          }
+          return;
+        }
         if (app.getLoginItemSettings().openAtLogin !== enabled) {
           app.setLoginItemSettings({ openAtLogin: enabled });
         }
@@ -136,6 +146,9 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       }
     },
     createWindow: (options: HostWindowOptions): HostWindow => {
+      if (process.platform === 'win32' && options.autoHideMenuBar) {
+        Menu.setApplicationMenu(null);
+      }
       const win = new BrowserWindow({
         width: options.width,
         height: options.height,
@@ -147,10 +160,12 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         transparent: options.transparent,
         alwaysOnTop: options.alwaysOnTop,
         skipTaskbar: options.skipTaskbar,
+        autoHideMenuBar: options.autoHideMenuBar,
         title: options.title,
         titleBarStyle: options.titleBarStyle,
+        titleBarOverlay: options.titleBarOverlay,
         backgroundColor: options.kind === 'popover' ? '#00000000' : '#16181f',
-        vibrancy: options.kind === 'popover' ? 'popover' : undefined,
+        vibrancy: process.platform === 'darwin' && options.kind === 'popover' ? 'popover' : undefined,
         webPreferences: {
           preload: options.webPreferences.preload,
           sandbox: options.webPreferences.sandbox,
@@ -158,6 +173,12 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
           nodeIntegration: options.webPreferences.nodeIntegration,
         },
       });
+      if (options.autoHideMenuBar) {
+        win.setMenuBarVisibility(false);
+        if (process.platform === 'win32') {
+          win.removeMenu();
+        }
+      }
 
       win.webContents.setWindowOpenHandler(({ url }) => {
         try {
