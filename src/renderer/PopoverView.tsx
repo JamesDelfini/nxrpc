@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { getEncryptionUnavailableBanner } from '../shared/credentialCopy';
 import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
 import { FriendAvatar } from './components/FriendAvatar';
@@ -24,7 +25,7 @@ function getPopoverBannerText(shellState: AppShellState): string | null {
     return 'Polling paused · Auth refresh error · Open Full Window';
   }
   if (auth.status === 'vault_unavailable') {
-    return 'Keychain encryption unavailable';
+    return getEncryptionUnavailableBanner(shellState.platform);
   }
   if (auth.status === 'unauthenticated' || auth.status === 'signing_in') {
     return 'Watcher Account setup required';

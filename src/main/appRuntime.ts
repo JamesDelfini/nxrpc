@@ -4,7 +4,11 @@ import { createAuthController } from './authController';
 import { createDiscordController } from './discordController';
 import { createNoopDiscordTransport, type DiscordTransport } from './discordTransport';
 import type { ElectronHost, Rectangle } from './electronHost';
-import { isOAuthRedirectUrl, NINTENDO_REDIRECT_SCHEME } from './nintendoAuth';
+import {
+  isNintendoProtocolUrl,
+  isOAuthRedirectUrl,
+  NINTENDO_REDIRECT_SCHEME,
+} from './nintendoAuth';
 import { PlaySessionStore } from './playSession';
 import { createPollingController, type PollingController } from './pollingController';
 import { createIdleBasePresence, toPresencePreviewState } from './previewState';
@@ -29,6 +33,18 @@ function computePopoverBounds(trayBounds: Rectangle, workArea: Rectangle): Recta
   const x = Math.max(minX, Math.min(maxX, centeredX));
   const y = Math.max(workArea.y, trayBounds.y + trayBounds.height + 4);
   return { x, y, width: POPOVER_WIDTH, height: POPOVER_HEIGHT };
+}
+
+function findProtocolUrlArg(argv?: readonly string[]): string | null {
+  if (!argv) {
+    return null;
+  }
+  for (const arg of argv) {
+    if (typeof arg === 'string' && isNintendoProtocolUrl(arg)) {
+      return arg.trim();
+    }
+  }
+  return null;
 }
 
 export interface AppRuntimeOptions {
@@ -74,7 +90,9 @@ export async function createAppRuntime(
 
   const isWindows = host.platform === 'win32';
   const isMac = host.platform === 'darwin';
-  const startHiddenOnWindows = isWindows && host.getStartupArgs().includes(HIDDEN_STARTUP_ARG);
+  const startupArgs = host.getStartupArgs();
+  const coldStartProtocolUrl = findProtocolUrlArg(startupArgs);
+  const startHiddenOnWindows = isWindows && startupArgs.includes(HIDDEN_STARTUP_ARG);
   const syncLaunchAtLogin = (enabled: boolean): void => {
     if (isWindows) {
       host.setLaunchAtLogin(enabled, { args: [HIDDEN_STARTUP_ARG] });
@@ -158,7 +176,7 @@ export async function createAppRuntime(
 
   const authController = createAuthController({
     host,
-    vault: new TokenVault(dataDir, host.safeStorage),
+    vault: new TokenVault(dataDir, host.safeStorage, host.platform),
     settingsStore,
     clearDiscordPresence: () => discordController.clearPresence(),
     fetchFn,
@@ -432,11 +450,14 @@ export async function createAppRuntime(
   host.registerProtocolClient?.(NINTENDO_REDIRECT_SCHEME);
 
   const handleDeepLinkUrl = (url: string): void => {
-    if (!isOAuthRedirectUrl(url)) {
+    const trimmed = url.trim();
+    if (!isNintendoProtocolUrl(trimmed)) {
       return;
     }
     openFullWindow();
-    void authController.handleOAuthCallbackUrl(url);
+    if (isOAuthRedirectUrl(trimmed)) {
+      void authController.handleOAuthCallbackUrl(trimmed).catch(() => {});
+    }
   };
 
   host.onOpenUrl?.((url) => {
@@ -445,15 +466,17 @@ export async function createAppRuntime(
 
   host.onSecondInstance((argv) => {
     openFullWindow();
-    const callbackUrl = argv?.find((arg) => isOAuthRedirectUrl(arg));
-    if (callbackUrl) {
-      void authController.handleOAuthCallbackUrl(callbackUrl);
+    const callbackUrl = findProtocolUrlArg(argv);
+    if (callbackUrl && isOAuthRedirectUrl(callbackUrl)) {
+      void authController.handleOAuthCallbackUrl(callbackUrl).catch(() => {});
     }
   });
 
   await Promise.all([fullWindow.loadView('full'), popoverWindow.loadView('popover')]);
 
-  if (isWindows && !startHiddenOnWindows) {
+  if (coldStartProtocolUrl) {
+    handleDeepLinkUrl(coldStartProtocolUrl);
+  } else if (isWindows && !startHiddenOnWindows) {
     openFullWindow();
   }
 

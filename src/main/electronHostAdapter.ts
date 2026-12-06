@@ -205,7 +205,12 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
 
       return {
         loadView: (view) => loadViewIntoWindow(win, view),
-        show: () => win.show(),
+        show: () => {
+          if (win.isMinimized()) {
+            win.restore();
+          }
+          win.show();
+        },
         hide: () => win.hide(),
         focus: () => win.focus(),
         close: () => win.close(),

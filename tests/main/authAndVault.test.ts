@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime } from '../../src/main/appRuntime';
+import { TokenVault } from '../../src/main/tokenVault';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
+import type { AppPlatform } from '../../src/shared/types';
 import {
   acceptZncaOnboarding,
   createRuntimeTestHarness,
@@ -94,6 +96,61 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(fs.existsSync(path.join(harness.dataDir, 'auth-session.vault'))).toBe(false);
   });
 
+  it.each<[AppPlatform, string, RegExp | null]>([
+    ['win32', 'Windows credential encryption', /keychain/i],
+    ['darwin', 'macOS Keychain encryption', /windows/i],
+    ['linux', 'OS credential encryption', /windows|keychain/i],
+  ])(
+    'reports OS-accurate encryption unavailable errors on %s for runtime state and TokenVault.save without plaintext fallback',
+    async (platform, expectedPhrase, forbiddenPattern) => {
+      const harness = createRuntimeTestHarness({ platform, encryptionAvailable: false });
+      tempDirsToClean.push(harness.dataDir);
+
+      const runtime = await createAppRuntime(harness.host, {
+        preloadPath: '/app/preload.cjs',
+        vaultDir: harness.dataDir,
+        fetch: harness.fetchImpl,
+        discordTransport: harness.discordTransport,
+      });
+
+      const initialState = runtime!.getState();
+      expect(initialState.auth.status).toBe('vault_unavailable');
+      expect(initialState.auth.errorMessage).toContain(expectedPhrase);
+      expect(initialState.auth.errorMessage).toMatch(/refusing plaintext/i);
+      if (forbiddenPattern) {
+        expect(initialState.auth.errorMessage).not.toMatch(forbiddenPattern);
+      }
+
+      const afterAttempt = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+      expect(afterAttempt.auth.status).toBe('vault_unavailable');
+      expect(afterAttempt.auth.errorMessage).toContain(expectedPhrase);
+      expect(harness.openedExternalUrls).toHaveLength(0);
+
+      const vault = new TokenVault(harness.dataDir, harness.host.safeStorage, platform);
+      await expect(
+        vault.save({
+          sessionToken: 'never-store-plaintext',
+          coralAccessToken: null,
+          coralTokenExpiresAtMs: null,
+          activeFProvider: null,
+          watcherAccount: null,
+        }),
+      ).rejects.toThrow(expectedPhrase);
+      if (forbiddenPattern) {
+        await expect(
+          vault.save({
+            sessionToken: 'never-store-plaintext',
+            coralAccessToken: null,
+            coralTokenExpiresAtMs: null,
+            activeFProvider: null,
+            watcherAccount: null,
+          }),
+        ).rejects.not.toThrow(forbiddenPattern);
+      }
+      expect(fs.existsSync(path.join(harness.dataDir, 'auth-session.vault'))).toBe(false);
+    },
+  );
+
   it('restores an encrypted Auth Session and transparently re-encrypts on safeStorage key rotation', async () => {
     const harness = createRuntimeTestHarness({
       shouldReEncrypt: true,
@@ -158,6 +215,28 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(state.auth.reauthPrompt).toBe('Re-authenticate Watcher Account');
     expect(state.auth.hasSessionToken).toBe(false);
     expect(harness.decryptCalls).toHaveLength(1);
+  });
+
+  it('surfaces OS-accurate Windows credential decryption error copy on win32 decryption failure', async () => {
+    const harness = createRuntimeTestHarness({
+      platform: 'win32',
+      decryptError: new Error('DPAPI CryptUnprotectData failed'),
+    });
+    tempDirsToClean.push(harness.dataDir);
+    fs.writeFileSync(path.join(harness.dataDir, 'auth-session.vault'), Buffer.from('corrupt-dpapi-blob'));
+
+    const runtime = await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: harness.fetchImpl,
+      discordTransport: harness.discordTransport,
+    });
+
+    const state = runtime!.getState();
+    expect(state.auth.status).toBe('reauth_required');
+    expect(state.auth.reauthPrompt).toBe('Re-authenticate Watcher Account');
+    expect(state.auth.errorMessage).toMatch(/Windows credential decryption failed/i);
+    expect(state.auth.errorMessage).not.toMatch(/keychain/i);
   });
 
   it('completes primary OAuth PKCE via isolated BrowserWindow will-redirect, nxapi-znca-api Coral v4 Login, and vault restart', async () => {
@@ -430,6 +509,106 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     );
     expect(runtime!.getState().auth.status).toBe('authenticated');
     expect(runtime!.getState().auth.errorMessage).toBeNull();
+  });
+
+  it('completes Windows Watcher Account PKCE flow on second-instance protocol argv and focuses Full Window', async () => {
+    const mockFetch = createNintendoMockFetch({
+      sessionToken: 'sess-win-second-instance',
+      country: 'US',
+      language: 'en-US',
+    });
+
+    const harness = createRuntimeTestHarness({
+      platform: 'win32',
+      startupArgs: ['C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe'],
+      fetchImpl: mockFetch,
+    });
+    tempDirsToClean.push(harness.dataDir);
+
+    const runtime = await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: harness.fetchImpl,
+      discordTransport: harness.discordTransport,
+    });
+
+    expect(harness.registeredProtocols).toContain('npf71b963c1b7b6d119');
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
+    expect(fullEntry.win.isVisible()).toBe(true);
+
+    await acceptZncaOnboarding(harness);
+    const browserState = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(browserState.auth.pendingSystemBrowserUrl).toBe(true);
+    const expectedState = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
+
+    // User closes Full Window to tray while completing sign-in in Edge/Chrome
+    fullEntry.win.close();
+    expect(fullEntry.win.isVisible()).toBe(false);
+    const focusBeforeCallback = fullEntry.win.focusedCount;
+
+    // Windows launches second instance with executable path, flags, and protocol URL
+    harness.triggerSecondInstance([
+      'C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe',
+      '--allow-file-access-from-files',
+      `NPF71B963C1B7B6D119://auth#session_token_code=win-code-123&state=${encodeURIComponent(expectedState)}`,
+    ]);
+
+    await vi.waitFor(() => {
+      expect(runtime!.getState().auth.status).toBe('authenticated');
+    });
+    expect(runtime!.getState().auth.pendingSystemBrowserUrl).toBe(false);
+    expect(fullEntry.win.isVisible()).toBe(true);
+    expect(fullEntry.win.focusedCount).toBe(focusBeforeCallback + 1);
+  });
+
+  it('handles Windows cold-start npf protocol URLs gracefully by opening Full Window without crashing or clobbering auth state', async () => {
+    const harness = createRuntimeTestHarness({
+      platform: 'win32',
+      startupArgs: [
+        'C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe',
+        '--hidden',
+        'npf71b963c1b7b6d119://auth#session_token_code=cold-start-code&state=stale-state',
+      ],
+    });
+    tempDirsToClean.push(harness.dataDir);
+
+    const runtime = await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: harness.fetchImpl,
+      discordTransport: harness.discordTransport,
+    });
+
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
+    expect(fullEntry.win.isVisible()).toBe(true);
+    expect(fullEntry.win.focusedCount).toBe(1);
+    expect(runtime!.getState().fullWindowVisible).toBe(true);
+    expect(runtime!.getState().auth.status).toBe('unauthenticated');
+    expect(runtime!.getState().auth.errorMessage).toBeNull();
+
+    // Also verify cold-start with non-auth/malformed npf protocol URL on Windows
+    const malformedHarness = createRuntimeTestHarness({
+      platform: 'win32',
+      startupArgs: [
+        'C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe',
+        '--hidden',
+        'npf71b963c1b7b6d119://not-a-valid-callback',
+      ],
+    });
+    tempDirsToClean.push(malformedHarness.dataDir);
+
+    const malformedRuntime = await createAppRuntime(malformedHarness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: malformedHarness.dataDir,
+      fetch: malformedHarness.fetchImpl,
+      discordTransport: malformedHarness.discordTransport,
+    });
+
+    const malformedFull = malformedHarness.createdWindows.find((w) => w.options.kind === 'full')!;
+    expect(malformedFull.win.isVisible()).toBe(true);
+    expect(malformedFull.win.focusedCount).toBe(1);
+    expect(malformedRuntime!.getState().auth.status).toBe('unauthenticated');
+    expect(malformedRuntime!.getState().auth.errorMessage).toBeNull();
   });
 
   it('refreshes nxapi-auth tokens (refresh_token + 401 invalid_token retry) and honors persisted custom self-hosted URL override', async () => {
