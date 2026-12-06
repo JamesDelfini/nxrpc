@@ -7,52 +7,57 @@ function normalizePathForComparison(filePath, platform) {
   return platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
+const PACKAGED_APP_LAYOUTS = {
+  darwin: {
+    prefix: 'nxrpc-darwin-',
+    artifactLabel: 'nxrpc.app',
+    resolvePaths: (entryDir) => {
+      const appPath = path.join(entryDir, 'nxrpc.app');
+      return { appPath, binaryPath: path.join(appPath, 'Contents', 'MacOS', 'nxrpc') };
+    },
+  },
+  win32: {
+    prefix: 'nxrpc-win32-',
+    artifactLabel: 'nxrpc.exe',
+    resolvePaths: (entryDir) => ({
+      appPath: entryDir,
+      binaryPath: path.join(entryDir, 'nxrpc.exe'),
+    }),
+  },
+};
+
 export function findPackagedApp(outDir, platform = process.platform, arch = process.arch) {
   if (!fs.existsSync(outDir)) {
     throw new Error(`Packaged output directory not found at ${outDir}. Run "npm run package" first.`);
+  }
+
+  const layout = PACKAGED_APP_LAYOUTS[platform];
+  if (!layout) {
+    throw new Error(`Unsupported platform for packaged smoke verification: ${platform}`);
   }
 
   const entries = fs
     .readdirSync(outDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory());
 
-  if (platform === 'darwin') {
-    const preferredName = `nxrpc-darwin-${arch}`;
-    const ordered = [
-      ...entries.filter((entry) => entry.name === preferredName),
-      ...entries.filter(
-        (entry) => entry.name.startsWith('nxrpc-darwin-') && entry.name !== preferredName,
-      ),
-    ];
-    for (const entry of ordered) {
-      const appPath = path.join(outDir, entry.name, 'nxrpc.app');
-      const binaryPath = path.join(appPath, 'Contents', 'MacOS', 'nxrpc');
-      if (fs.existsSync(binaryPath)) {
-        return { platform: 'darwin', appPath, binaryPath };
-      }
+  const preferredName = `${layout.prefix}${arch}`;
+  const ordered = [
+    ...entries.filter((entry) => entry.name === preferredName),
+    ...entries.filter(
+      (entry) => entry.name.startsWith(layout.prefix) && entry.name !== preferredName,
+    ),
+  ];
+
+  for (const entry of ordered) {
+    const { appPath, binaryPath } = layout.resolvePaths(path.join(outDir, entry.name));
+    if (fs.existsSync(binaryPath)) {
+      return { platform, appPath, binaryPath };
     }
-    throw new Error(`No packaged nxrpc.app found under ${outDir}. Run "npm run package" first.`);
   }
 
-  if (platform === 'win32') {
-    const preferredName = `nxrpc-win32-${arch}`;
-    const ordered = [
-      ...entries.filter((entry) => entry.name === preferredName),
-      ...entries.filter(
-        (entry) => entry.name.startsWith('nxrpc-win32-') && entry.name !== preferredName,
-      ),
-    ];
-    for (const entry of ordered) {
-      const appPath = path.join(outDir, entry.name);
-      const binaryPath = path.join(appPath, 'nxrpc.exe');
-      if (fs.existsSync(binaryPath)) {
-        return { platform: 'win32', appPath, binaryPath };
-      }
-    }
-    throw new Error(`No packaged nxrpc.exe found under ${outDir}. Run "npm run package" first.`);
-  }
-
-  throw new Error(`Unsupported platform for packaged smoke verification: ${platform}`);
+  throw new Error(
+    `No packaged ${layout.artifactLabel} found under ${outDir}. Run "npm run package" first.`,
+  );
 }
 
 export function validateSmokeReadyReport(readyReport, { platform, smokeTempDir }) {

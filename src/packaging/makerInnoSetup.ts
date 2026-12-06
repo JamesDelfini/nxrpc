@@ -17,7 +17,8 @@ const DEFAULT_PROTOCOL_SCHEME = 'npf71b963c1b7b6d119';
 const DEFAULT_PROTOCOL_NAME = 'Nintendo Account OAuth Callback';
 const DEFAULT_SIGN_TOOL_NAME = 'nxrpcSign';
 
-export interface MakerInnoSetupConfig {
+export interface InnoSetupMetadataOptions {
+  executableName?: string;
   setupIconFile?: string;
   appId?: string;
   appPublisher?: string;
@@ -26,27 +27,26 @@ export interface MakerInnoSetupConfig {
   protocolScheme?: string;
   protocolName?: string;
   signToolName?: string;
+}
+
+export interface MakerInnoSetupConfig extends InnoSetupMetadataOptions {
   signToolCommand?: string;
   isccPath?: string;
   execFile?: (file: string, args: string[]) => Promise<unknown>;
 }
 
-export interface InnoSetupScriptOptions {
+export interface InnoSetupScriptOptions extends InnoSetupMetadataOptions {
   appName: string;
-  executableName?: string;
   version: string;
   targetArch: ForgeArch;
   sourceDir: string;
   outputDir: string;
   outputBaseFilename: string;
-  setupIconFile?: string;
-  appId?: string;
-  appPublisher?: string;
-  appPublisherUrl?: string;
-  appSupportUrl?: string;
-  protocolScheme?: string;
-  protocolName?: string;
-  signToolName?: string;
+}
+
+function formatInnoSignToolArg(signToolName: string, signToolCommand: string): string {
+  const normalizedCommand = signToolCommand.trim().replace(/"/g, '$q');
+  return `/S${signToolName}=${normalizedCommand}`;
 }
 
 function resolveInnoArchitecture(targetArch: ForgeArch): 'x64compatible' | 'arm64' {
@@ -187,9 +187,14 @@ export class MakerInnoSetup extends MakerBase<MakerInnoSetupConfig> {
     const signToolName = signToolCommand
       ? this.config.signToolName?.trim() || DEFAULT_SIGN_TOOL_NAME
       : undefined;
+    const executableName =
+      this.config.executableName?.trim() ||
+      opts.forgeConfig?.packagerConfig?.executableName ||
+      appName;
 
     const scriptContent = buildInnoSetupScript({
       appName,
+      executableName,
       version,
       targetArch,
       sourceDir: path.resolve(dir),
@@ -209,7 +214,7 @@ export class MakerInnoSetup extends MakerBase<MakerInnoSetupConfig> {
     const scriptPath = path.join(tempDir, `${outputBaseFilename}.iss`);
     const isccExecutable = resolveIsccExecutable(this.config.isccPath);
     const isccArgs = signToolName && signToolCommand
-      ? [`/S${signToolName}=${signToolCommand}`, scriptPath]
+      ? [formatInnoSignToolArg(signToolName, signToolCommand), scriptPath]
       : [scriptPath];
     const runExecFile =
       this.config.execFile ??

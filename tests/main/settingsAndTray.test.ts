@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
+import { resolveWindowsTaskbarDarkTheme } from '../../src/main/windowsTheme';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
 import { createRuntimeTestHarness, encodeCoralTestBinary, handleZncaV4TestRequest, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
@@ -134,6 +135,73 @@ describe('Ticket 02: Windows tray icon, taskbar-aware popover, double-click & li
     }
     macHarness.setDarkTheme(false);
     expect(macTray.imageHistory).toHaveLength(1);
+  });
+
+  it('resolves Windows 11 Custom-theme taskbar mode from SystemUsesLightTheme with safe fallback to nativeTheme', () => {
+    const queriedKeys: Array<{ key: string; valueName: string }> = [];
+
+    // Windows 11 Custom theme: dark taskbar (SystemUsesLightTheme = 0x0) + light apps (fallbackDarkTheme = false) -> dark taskbar
+    expect(
+      resolveWindowsTaskbarDarkTheme({
+        platform: 'win32',
+        fallbackDarkTheme: false,
+        queryRegistry: (key, valueName) => {
+          queriedKeys.push({ key, valueName });
+          return [
+            '',
+            'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize',
+            '    SystemUsesLightTheme    REG_DWORD    0x0',
+            '',
+          ].join('\r\n');
+        },
+      }),
+    ).toBe(true);
+    expect(queriedKeys).toEqual([
+      {
+        key: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize',
+        valueName: 'SystemUsesLightTheme',
+      },
+    ]);
+
+    // Light taskbar (SystemUsesLightTheme = 0x1) + dark apps (fallbackDarkTheme = true) -> light taskbar
+    expect(
+      resolveWindowsTaskbarDarkTheme({
+        platform: 'win32',
+        fallbackDarkTheme: true,
+        queryRegistry: () =>
+          'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\r\n' +
+          '    SystemUsesLightTheme    REG_DWORD    0x1\r\n',
+      }),
+    ).toBe(false);
+
+    // Missing key / reg error -> falls back to nativeTheme.shouldUseDarkColors
+    expect(
+      resolveWindowsTaskbarDarkTheme({
+        platform: 'win32',
+        fallbackDarkTheme: true,
+        queryRegistry: () => {
+          throw new Error('ERROR: The system was unable to find the specified registry key or value.');
+        },
+      }),
+    ).toBe(true);
+    expect(
+      resolveWindowsTaskbarDarkTheme({
+        platform: 'win32',
+        fallbackDarkTheme: false,
+        queryRegistry: () => 'unexpected output',
+      }),
+    ).toBe(false);
+
+    // Non-Windows platforms skip registry query and return fallback directly
+    const darwinQuery = vi.fn(() => 'SystemUsesLightTheme REG_DWORD 0x0');
+    expect(
+      resolveWindowsTaskbarDarkTheme({
+        platform: 'darwin',
+        fallbackDarkTheme: false,
+        queryRegistry: darwinQuery,
+      }),
+    ).toBe(false);
+    expect(darwinQuery).not.toHaveBeenCalled();
   });
 
   it('positions the popover relative to the display work area across bottom, top, left, right, and Windows 11 overflow/zeroed tray bounds', async () => {
@@ -291,6 +359,57 @@ describe('Ticket 02: Windows tray icon, taskbar-aware popover, double-click & li
     const macFull = macHarness.createdWindows.find((w) => w.options.kind === 'full')!.win;
     macTray.triggerDoubleClick();
     expect(macFull.isVisible()).toBe(false);
+  });
+
+  it('suppresses immediate popover reopen when blur hides an open popover right before a tray click, then reopens cleanly after 250ms', async () => {
+    let nowMs = 1_700_000_000_000;
+    const harness = createRuntimeTestHarness({
+      platform: 'win32',
+      startupArgs: ['nxrpc.exe', '--hidden'],
+      workArea: { x: 0, y: 0, width: 1920, height: 1032 },
+      trayBounds: { x: 1740, y: 1032, width: 32, height: 48 },
+      now: () => nowMs,
+    });
+    tempDirs.push(harness.dataDir);
+
+    const runtime = (await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+    }))!;
+    activeRuntimes.push(runtime);
+
+    const tray = harness.createdTrays[0]!;
+    const popoverWin = harness.createdWindows.find((w) => w.options.kind === 'popover')!.win;
+
+    // Open popover via tray click
+    tray.triggerClick();
+    expect(popoverWin.isVisible()).toBe(true);
+
+    // Simulate Windows taskbar focusing on tray click: blur fires first, then click < 250ms later
+    popoverWin.triggerBlur();
+    expect(popoverWin.isVisible()).toBe(false);
+    nowMs += 80;
+    tray.triggerClick();
+    expect(popoverWin.isVisible()).toBe(false);
+
+    // Reopen popover, blur hides it, then wait >= 250ms -> next tray click opens it cleanly
+    nowMs += 300;
+    tray.triggerClick();
+    expect(popoverWin.isVisible()).toBe(true);
+
+    popoverWin.triggerBlur();
+    expect(popoverWin.isVisible()).toBe(false);
+    nowMs += 250;
+    tray.triggerClick();
+    expect(popoverWin.isVisible()).toBe(true);
+
+    // Blur firing while popover is already hidden does not block an immediate tray click
+    tray.triggerClick();
+    expect(popoverWin.isVisible()).toBe(false);
+    popoverWin.triggerBlur();
+    nowMs += 10;
+    tray.triggerClick();
+    expect(popoverWin.isVisible()).toBe(true);
   });
 
   it('updates the tray tooltip live across unauthenticated, Playing, RPC Paused, Grace Period, and Idle states', async () => {

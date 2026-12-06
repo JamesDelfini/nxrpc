@@ -283,7 +283,7 @@ function runAggregateMode(opts) {
     assertRequiredPlatforms(artifacts, opts.requirePlatforms);
   }
 
-  const summaryPaths = writeReleaseSummary({ version, tag, artifacts, outDir });
+  const summaryPaths = writeReleaseSummary({ tag, artifacts, outDir });
   console.log(`✔ Aggregated ${artifacts.length} release artifact(s) for ${tag}:`);
   for (const item of artifacts) {
     console.log(`  - [${item.platform}] ${item.filename} (${formatSizeMb(item.sizeBytes)})`);
@@ -391,7 +391,7 @@ function main() {
       }
     }
 
-    summaryPaths = writeReleaseSummary({ version, tag, artifacts, outDir: MAKE_DIR });
+    summaryPaths = writeReleaseSummary({ tag, artifacts, outDir: MAKE_DIR });
   }
 
   const headSha = execCapture('git', ['rev-parse', '--short', 'HEAD']);

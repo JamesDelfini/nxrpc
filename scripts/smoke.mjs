@@ -175,7 +175,16 @@ async function main() {
         primaryChild.kill('SIGKILL');
       }
     }
-    fs.rmSync(smokeTempDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(smokeTempDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 200,
+      });
+    } catch {
+      // Best-effort cleanup; ignore transient Chromium userData file locks on Windows.
+    }
   }
 }
 

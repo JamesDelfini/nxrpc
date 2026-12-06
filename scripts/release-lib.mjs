@@ -154,7 +154,7 @@ export function buildReleaseNotes({ tag, artifacts }) {
   return sections.join('\n');
 }
 
-export function writeReleaseSummary({ version, tag, artifacts, outDir }) {
+export function writeReleaseSummary({ tag, artifacts, outDir }) {
   fs.mkdirSync(outDir, { recursive: true });
 
   const checksumLines = artifacts.map((item) => `${item.sha256}  ${item.filename}`);
@@ -162,7 +162,7 @@ export function writeReleaseSummary({ version, tag, artifacts, outDir }) {
   fs.writeFileSync(checksumsPath, `${checksumLines.join('\n')}\n`, 'utf8');
 
   const releaseNotesPath = path.join(outDir, 'RELEASE_NOTES.md');
-  fs.writeFileSync(releaseNotesPath, buildReleaseNotes({ version, tag, artifacts }), 'utf8');
+  fs.writeFileSync(releaseNotesPath, buildReleaseNotes({ tag, artifacts }), 'utf8');
 
   return { checksumsPath, releaseNotesPath };
 }

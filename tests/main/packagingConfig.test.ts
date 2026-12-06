@@ -6,6 +6,7 @@ import { Data } from 'resedit';
 import { describe, expect, it } from 'vitest';
 import forgeConfig, {
   resolveMacPackagingConfig,
+  resolvePackagerExtraResources,
   resolveWindowsPackagingConfig,
 } from '../../forge.config';
 import { resolveWindowsWindowIconPath } from '../../src/main/windowIcon';
@@ -200,9 +201,13 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
       expect.arrayContaining(['icp4', 'icp5', 'icp6', 'ic07', 'ic08', 'ic09', 'ic10', 'ic11', 'ic12', 'ic13', 'ic14']),
     );
 
-    // Validate Electron Forge packagerConfig icon base path, extraResource, and win32metadata
+    // Validate Electron Forge packagerConfig icon base path, platform-scoped extraResource, and win32metadata
     expect(forgeConfig.packagerConfig?.icon).toBe(iconBasePath);
-    expect(forgeConfig.packagerConfig?.extraResource).toEqual(expect.arrayContaining([icoPath]));
+    expect(resolvePackagerExtraResources('win32')).toEqual([icoPath]);
+    expect(resolvePackagerExtraResources('darwin')).toBeUndefined();
+    expect(forgeConfig.packagerConfig?.extraResource).toEqual(
+      process.platform === 'win32' ? [icoPath] : undefined,
+    );
     expect(forgeConfig.packagerConfig?.win32metadata).toMatchObject({
       ProductName: 'nxrpc',
       OriginalFilename: 'nxrpc.exe',
@@ -361,20 +366,29 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
     ).toEqual({});
 
     const withCert = resolveWindowsPackagingConfig({
-      WINDOWS_CERTIFICATE_FILE: 'C:\\certs\\nxrpc.pfx',
-      WINDOWS_CERTIFICATE_PASSWORD: 'test-password',
+      WINDOWS_SIGNTOOL_PATH: 'C:\\Program Files (x86)\\Windows Kits\\10\\bin\\x64\\signtool.exe',
+      WINDOWS_CERTIFICATE_FILE: 'C:\\My Certs\\nxrpc cert.pfx',
+      WINDOWS_CERTIFICATE_PASSWORD: 'test password',
       WINDOWS_TIMESTAMP_SERVER: 'http://timestamp.sectigo.com',
     });
     expect(withCert.windowsSign).toEqual({
-      certificateFile: 'C:\\certs\\nxrpc.pfx',
-      certificatePassword: 'test-password',
+      signToolPath: 'C:\\Program Files (x86)\\Windows Kits\\10\\bin\\x64\\signtool.exe',
+      certificateFile: 'C:\\My Certs\\nxrpc cert.pfx',
+      certificatePassword: 'test password',
       timestampServer: 'http://timestamp.sectigo.com',
     });
-    expect(withCert.innoSignToolCommand).toContain('signtool.exe sign');
-    expect(withCert.innoSignToolCommand).toContain('/fd sha256');
-    expect(withCert.innoSignToolCommand).toContain('/tr http://timestamp.sectigo.com');
-    expect(withCert.innoSignToolCommand).toContain('C:\\certs\\nxrpc.pfx');
-    expect(withCert.innoSignToolCommand).toContain('$f');
+    expect(withCert.innoSignToolCommand).toBe(
+      '$qC:\\Program Files (x86)\\Windows Kits\\10\\bin\\x64\\signtool.exe$q sign /fd sha256 /tr http://timestamp.sectigo.com /td sha256 /f $qC:\\My Certs\\nxrpc cert.pfx$q /p $qtest password$q $f',
+    );
+    expect(withCert.innoSignToolCommand).not.toContain('"');
+
+    const withDefaultSignTool = resolveWindowsPackagingConfig({
+      WINDOWS_CERTIFICATE_FILE: 'C:\\certs\\nxrpc.pfx',
+    });
+    expect(withDefaultSignTool.innoSignToolCommand).toBe(
+      '$qsigntool.exe$q sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /f $qC:\\certs\\nxrpc.pfx$q $f',
+    );
+    expect(withDefaultSignTool.innoSignToolCommand).not.toContain('"');
 
     const withExplicitCommand = resolveWindowsPackagingConfig({
       WINDOWS_SIGN_COMMAND: 'signtool.exe sign /fd sha256 /a $f',
@@ -392,10 +406,12 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
 
       const invocations: Array<{ file: string; args: string[]; scriptContent: string }> = [];
       const maker = new MakerInnoSetup({
+        executableName: 'nxrpc-custom',
         setupIconFile: path.join(ROOT_DIR, 'assets', 'icons', 'nxrpc.ico'),
         isccPath: 'C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe',
         signToolName: 'nxrpcSign',
-        signToolCommand: 'signtool.exe sign /fd sha256 /a $f',
+        signToolCommand:
+          '"C:\\Program Files (x86)\\Windows Kits\\10\\bin\\x64\\signtool.exe" sign /fd sha256 /f "C:\\My Certs\\nxrpc.pfx" $f',
         execFile: async (file, args) => {
           const issPath = args.at(-1)!;
           invocations.push({
@@ -421,8 +437,12 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
       expect(artifacts).toEqual([expectedExe]);
       expect(invocations).toHaveLength(1);
       expect(invocations[0]!.file).toBe('C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe');
-      expect(invocations[0]!.args[0]).toBe('/SnxrpcSign=signtool.exe sign /fd sha256 /a $f');
+      expect(invocations[0]!.args[0]).toBe(
+        '/SnxrpcSign=$qC:\\Program Files (x86)\\Windows Kits\\10\\bin\\x64\\signtool.exe$q sign /fd sha256 /f $qC:\\My Certs\\nxrpc.pfx$q $f',
+      );
+      expect(invocations[0]!.args[0]).not.toContain('"');
       expect(invocations[0]!.scriptContent).toContain('ArchitecturesAllowed=arm64');
+      expect(invocations[0]!.scriptContent).toContain('UninstallDisplayIcon={app}\\nxrpc-custom.exe');
       expect(invocations[0]!.scriptContent).toContain('SignTool=nxrpcSign');
       expect(invocations[0]!.scriptContent).toContain('SignedUninstaller=yes');
     } finally {

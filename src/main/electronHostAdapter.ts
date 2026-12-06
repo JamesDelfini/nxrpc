@@ -28,6 +28,7 @@ import type {
   TrayMenuItem,
 } from './electronHost';
 import { resolveWindowsWindowIconPath } from './windowIcon';
+import { resolveWindowsTaskbarDarkTheme } from './windowsTheme';
 
 export interface SmokeHostObserver {
   onWindowCreated: (details: {
@@ -75,10 +76,31 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
     await win.loadFile(htmlPath, { query: { view } });
   };
 
+  const resolveWindowIcon = (explicitIcon?: string): string | undefined =>
+    explicitIcon ??
+    resolveWindowsWindowIconPath({
+      platform: process.platform,
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+    });
+
+  const requireNativeImage = (image: HostImage): NativeImage => {
+    const native = nativeImages.get(image);
+    if (!native) {
+      throw new Error('Expected HostImage created by createTemplateImage');
+    }
+    return native;
+  };
+
   return {
     platform: process.platform,
     getStartupArgs: () => [...process.argv],
-    isDarkTheme: () => nativeTheme.shouldUseDarkColors,
+    isDarkTheme: () =>
+      resolveWindowsTaskbarDarkTheme({
+        platform: process.platform,
+        fallbackDarkTheme: nativeTheme.shouldUseDarkColors,
+      }),
     onThemeUpdated: (listener) => {
       nativeTheme.on('updated', listener);
       return () => {
@@ -158,14 +180,7 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       if (process.platform === 'win32' && options.autoHideMenuBar) {
         Menu.setApplicationMenu(null);
       }
-      const windowIcon =
-        options.icon ??
-        resolveWindowsWindowIconPath({
-          platform: process.platform,
-          isPackaged: app.isPackaged,
-          resourcesPath: process.resourcesPath,
-          appPath: app.getAppPath(),
-        });
+      const windowIcon = resolveWindowIcon(options.icon);
       const win = new BrowserWindow({
         width: options.width,
         height: options.height,
@@ -250,12 +265,7 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       };
     },
     createOAuthWindow: (options: OAuthWindowOptions): HostOAuthWindow => {
-      const windowIcon = resolveWindowsWindowIconPath({
-        platform: process.platform,
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        appPath: app.getAppPath(),
-      });
+      const windowIcon = resolveWindowIcon();
       const win = new BrowserWindow({
         width: options.width,
         height: options.height,
@@ -318,11 +328,7 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       return wrapped;
     },
     createTray: (image: HostImage, tooltip: string): HostTray => {
-      const native = nativeImages.get(image);
-      if (!native) {
-        throw new Error('Expected HostImage created by createTemplateImage');
-      }
-      const tray = new Tray(native);
+      const tray = new Tray(requireNativeImage(image));
       tray.setToolTip(tooltip);
       config.smokeObserver?.onTrayCreated({
         isTemplateImage: image.isTemplateImage(),
@@ -350,11 +356,7 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
           tray.popUpContextMenu(menu);
         },
         setImage: (nextImage: HostImage) => {
-          const nextNative = nativeImages.get(nextImage);
-          if (!nextNative) {
-            throw new Error('Expected HostImage created by createTemplateImage');
-          }
-          tray.setImage(nextNative);
+          tray.setImage(requireNativeImage(nextImage));
         },
         setToolTip: (nextTooltip) => tray.setToolTip(nextTooltip),
         destroy: () => tray.destroy(),

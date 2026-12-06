@@ -19,12 +19,10 @@ export function isReleaseArtifactPath(filePath: string): boolean;
 export function classifyArtifactPlatform(filePath: string): ArtifactPlatform;
 export function discoverReleaseArtifacts(searchDir: string): ReleaseArtifact[];
 export function buildReleaseNotes(options: {
-  version?: string;
   tag: string;
   artifacts: ReleaseArtifact[];
 }): string;
 export function writeReleaseSummary(options: {
-  version: string;
   tag: string;
   artifacts: ReleaseArtifact[];
   outDir: string;

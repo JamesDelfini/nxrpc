@@ -88,7 +88,6 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     ]);
 
     const { checksumsPath, releaseNotesPath } = writeReleaseSummary({
-      version: '1.0.0',
       tag: 'v1.0.0',
       artifacts,
       outDir: summaryOutDir,

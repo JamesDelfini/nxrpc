@@ -76,7 +76,7 @@ export class TokenVault {
   constructor(
     dataDir: string,
     safeStorage: HostSafeStorage,
-    platform: AppPlatform = process.platform,
+    platform: AppPlatform = 'unknown',
   ) {
     this.vaultPath = path.join(dataDir, VAULT_FILENAME);
     this.safeStorage = safeStorage;

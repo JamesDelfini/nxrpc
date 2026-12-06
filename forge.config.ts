@@ -195,6 +195,21 @@ export function resolveMacPackagingConfig(
   };
 }
 
+function quoteInnoSignToolToken(value: string): string {
+  const unquoted = value.replace(/^"+|"+$/g, '');
+  return `$q${unquoted}$q`;
+}
+
+/**
+ * Returns platform-specific `extraResource` entries so Windows builds bundle `nxrpc.ico`
+ * without shipping an unused `.ico` inside macOS `.app` bundles.
+ */
+export function resolvePackagerExtraResources(
+  platform: NodeJS.Platform = process.platform,
+): string[] | undefined {
+  return platform === 'win32' ? [WINDOWS_ICON_PATH] : undefined;
+}
+
 /**
  * Resolves optional Windows Authenticode signing configuration for both `@electron/windows-sign`
  * (packaged `.exe`) and Inno Setup `SignTool` (`nxrpc-<version>-<arch>-setup.exe`), defaulting
@@ -227,10 +242,10 @@ export function resolveWindowsPackagingConfig(
 
   let innoSignToolCommand = explicitSignCommand;
   if (!innoSignToolCommand && certificateFile) {
-    const signTool = signToolPath || 'signtool.exe';
+    const signTool = quoteInnoSignToolToken(signToolPath || 'signtool.exe');
     const tsUrl = timestampServer || 'http://timestamp.digicert.com';
-    const passwordPart = certificatePassword ? ` /p "${certificatePassword}"` : '';
-    innoSignToolCommand = `${signTool} sign /fd sha256 /tr ${tsUrl} /td sha256 /f "${certificateFile}"${passwordPart} $f`;
+    const passwordPart = certificatePassword ? ` /p ${quoteInnoSignToolToken(certificatePassword)}` : '';
+    innoSignToolCommand = `${signTool} sign /fd sha256 /tr ${tsUrl} /td sha256 /f ${quoteInnoSignToolToken(certificateFile)}${passwordPart} $f`;
   }
 
   return {
@@ -241,13 +256,14 @@ export function resolveWindowsPackagingConfig(
 
 const macSecurity = resolveMacPackagingConfig(process.env);
 const windowsSecurity = resolveWindowsPackagingConfig(process.env);
+const platformExtraResources = resolvePackagerExtraResources(process.platform);
 
 const config: ForgeConfig = {
   packagerConfig: {
     name: 'nxrpc',
     executableName: 'nxrpc',
     icon: APP_ICON_BASE_PATH,
-    extraResource: [WINDOWS_ICON_PATH],
+    ...(platformExtraResources ? { extraResource: platformExtraResources } : {}),
     appBundleId: 'dev.nxrpc.app',
     appCategoryType: 'public.app-category.utilities',
     asar: true,

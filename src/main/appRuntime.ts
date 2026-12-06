@@ -23,6 +23,7 @@ const POPOVER_WIDTH = 344;
 const POPOVER_HEIGHT = 368;
 const POPOVER_SCREEN_MARGIN = 8;
 const POPOVER_TRAY_GAP = 4;
+const POPOVER_BLUR_REOPEN_SUPPRESS_MS = 250;
 const HIDDEN_STARTUP_ARG = '--hidden';
 const WINDOWS_TITLE_BAR_OVERLAY = {
   color: '#191c25',
@@ -315,7 +316,11 @@ export async function createAppRuntime(
     });
   }
 
+  let lastPopoverBlurHideAtMs: number | null = null;
+
   popoverWindow.onBlur(() => {
+    if (!popoverWindow.isVisible()) return;
+    lastPopoverBlurHideAtMs = host.now();
     popoverWindow.hide();
     broadcastState();
   });
@@ -347,6 +352,7 @@ export async function createAppRuntime(
     : null;
 
   const openFullWindow = () => {
+    lastPopoverBlurHideAtMs = null;
     popoverWindow.hide();
     fullWindow.show();
     fullWindow.focus();
@@ -354,6 +360,7 @@ export async function createAppRuntime(
   };
 
   const hidePopover = () => {
+    lastPopoverBlurHideAtMs = null;
     popoverWindow.hide();
     broadcastState();
   };
@@ -362,6 +369,13 @@ export async function createAppRuntime(
     if (popoverWindow.isVisible()) {
       hidePopover();
       return;
+    }
+    if (lastPopoverBlurHideAtMs !== null) {
+      const elapsedMs = host.now() - lastPopoverBlurHideAtMs;
+      lastPopoverBlurHideAtMs = null;
+      if (elapsedMs >= 0 && elapsedMs < POPOVER_BLUR_REOPEN_SUPPRESS_MS) {
+        return;
+      }
     }
     const trayBounds = createdTray.getBounds();
     const workArea = host.getWorkAreaForPoint({
