@@ -66,9 +66,11 @@ export type TrayMenuItem =
 
 export interface HostTray {
   onClick: (listener: () => void) => void;
+  onDoubleClick: (listener: () => void) => void;
   onRightClick: (listener: () => void) => void;
   getBounds: () => Rectangle;
   popUpContextMenu: (items: TrayMenuItem[]) => void;
+  setImage: (image: HostImage) => void;
   setToolTip: (tooltip: string) => void;
   destroy: () => void;
 }
@@ -121,6 +123,8 @@ export interface LaunchAtLoginOptions {
 export interface ElectronHost {
   platform: AppPlatform;
   getStartupArgs: () => string[];
+  isDarkTheme: () => boolean;
+  onThemeUpdated: (listener: () => void) => () => void;
   requestSingleInstanceLock: () => boolean;
   onSecondInstance: (listener: (argv?: string[]) => void) => void;
   onOpenUrl?: (listener: (url: string) => void) => void;

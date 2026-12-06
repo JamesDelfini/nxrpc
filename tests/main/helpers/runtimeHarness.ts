@@ -37,16 +37,29 @@ export interface FakeHostWindow extends HostWindow {
   triggerBlur: () => void;
 }
 
+export interface FakeHostImageRecord {
+  representations: TemplateImageRepresentation[];
+  isTemplate: boolean;
+}
+
 export interface FakeHostTray extends HostTray {
   destroyed: boolean;
   poppedMenus: TrayMenuItem[][];
+  currentImage: FakeHostImageRecord;
+  imageHistory: FakeHostImageRecord[];
+  currentTooltip: string;
+  tooltipHistory: string[];
   triggerClick: () => void;
+  triggerDoubleClick: () => void;
   triggerRightClick: () => void;
 }
 
 export interface RuntimeHarnessOptions {
   platform?: AppPlatform;
   startupArgs?: string[];
+  darkTheme?: boolean;
+  trayBounds?: Rectangle;
+  workArea?: Rectangle;
   dataDir?: string;
   singleInstanceLock?: boolean;
   encryptionAvailable?: boolean;
@@ -70,12 +83,16 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   let discordConnected = options.discordConnected ?? false;
   let connectedClientId: string | null = null;
   let failNextConnect = options.failNextConnect ?? false;
+  let darkTheme = options.darkTheme ?? true;
+  let trayBounds: Rectangle = options.trayBounds ?? { x: 1120, y: 0, width: 28, height: 22 };
+  let workArea: Rectangle = options.workArea ?? { x: 0, y: 25, width: 1440, height: 875 };
   let quitCount = 0;
 
   let secondInstanceListener: ((argv?: string[]) => void) | null = null;
   let openUrlListener: ((url: string) => void) | null = null;
   let beforeQuitListener: (() => void) | null = null;
   let windowAllClosedListener: (() => void) | null = null;
+  const themeUpdatedListeners = new Set<() => void>();
 
   const dockCalls: boolean[] = [];
   const loginItemCalls: boolean[] = [];
@@ -92,7 +109,8 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
 
   const createdWindows: Array<{ options: HostWindowOptions; win: FakeHostWindow }> = [];
   const createdTrays: FakeHostTray[] = [];
-  const createdImages: Array<{ representations: TemplateImageRepresentation[]; isTemplate: boolean }> = [];
+  const createdImages: FakeHostImageRecord[] = [];
+  const imageRecords = new WeakMap<HostImage, FakeHostImageRecord>();
   const sentMessages: Array<{ kind: AppWindowKind; channel: string; payload: AppShellState }> = [];
   const oauthWindows: FakeOAuthWindowRecord[] = [];
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -165,6 +183,13 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   const host: ElectronHost = {
     platform: options.platform ?? 'darwin',
     getStartupArgs: () => [...(options.startupArgs ?? [])],
+    isDarkTheme: () => darkTheme,
+    onThemeUpdated: (listener) => {
+      themeUpdatedListeners.add(listener);
+      return () => {
+        themeUpdatedListeners.delete(listener);
+      };
+    },
     requestSingleInstanceLock: () => options.singleInstanceLock ?? true,
     onSecondInstance: (fn) => {
       secondInstanceListener = fn;
@@ -245,33 +270,59 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
       };
     },
     createTemplateImage: (representations): HostImage => {
-      const record = { representations, isTemplate: false };
+      const record: FakeHostImageRecord = { representations, isTemplate: false };
       createdImages.push(record);
-      return {
+      const image: HostImage = {
         setTemplateImage: (isTemplate) => {
           record.isTemplate = isTemplate;
         },
         isTemplateImage: () => record.isTemplate,
       };
+      imageRecords.set(image, record);
+      return image;
     },
-    createTray: (): HostTray => {
+    createTray: (image: HostImage, tooltip: string): HostTray => {
+      const initialImage = imageRecords.get(image);
+      if (!initialImage) {
+        throw new Error('Expected HostImage created by createTemplateImage');
+      }
       const clickListeners: Array<() => void> = [];
+      const doubleClickListeners: Array<() => void> = [];
       const rightClickListeners: Array<() => void> = [];
       const tray: FakeHostTray = {
         destroyed: false,
         poppedMenus: [],
+        currentImage: initialImage,
+        imageHistory: [initialImage],
+        currentTooltip: tooltip,
+        tooltipHistory: [tooltip],
         onClick: (fn) => clickListeners.push(fn),
+        onDoubleClick: (fn) => doubleClickListeners.push(fn),
         onRightClick: (fn) => rightClickListeners.push(fn),
-        getBounds: () => ({ x: 1120, y: 0, width: 28, height: 22 }),
+        getBounds: () => ({ ...trayBounds }),
         popUpContextMenu: (items) => {
           tray.poppedMenus.push(items);
         },
-        setToolTip: () => {},
+        setImage: (nextImage) => {
+          const nextRecord = imageRecords.get(nextImage);
+          if (!nextRecord) {
+            throw new Error('Expected HostImage created by createTemplateImage');
+          }
+          tray.currentImage = nextRecord;
+          tray.imageHistory.push(nextRecord);
+        },
+        setToolTip: (nextTooltip) => {
+          tray.currentTooltip = nextTooltip;
+          tray.tooltipHistory.push(nextTooltip);
+        },
         destroy: () => {
           tray.destroyed = true;
         },
         triggerClick: () => {
           for (const fn of clickListeners) fn();
+        },
+        triggerDoubleClick: () => {
+          for (const fn of doubleClickListeners) fn();
         },
         triggerRightClick: () => {
           for (const fn of rightClickListeners) fn();
@@ -280,7 +331,7 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
       createdTrays.push(tray);
       return tray;
     },
-    getWorkAreaForPoint: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
+    getWorkAreaForPoint: () => ({ ...workArea }),
     handleIpc: (channel, handler) => {
       ipcHandlers.set(channel, handler);
     },
@@ -416,6 +467,18 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     triggerOpenUrl: (url: string) => openUrlListener?.(url),
     triggerBeforeQuit: () => beforeQuitListener?.(),
     triggerWindowAllClosed: () => windowAllClosedListener?.(),
+    setDarkTheme: (nextDark: boolean) => {
+      darkTheme = nextDark;
+      for (const listener of [...themeUpdatedListeners]) {
+        listener();
+      }
+    },
+    setTrayBounds: (nextBounds: Rectangle) => {
+      trayBounds = { ...nextBounds };
+    },
+    setWorkArea: (nextWorkArea: Rectangle) => {
+      workArea = { ...nextWorkArea };
+    },
     invoke,
   };
 }

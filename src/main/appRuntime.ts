@@ -3,18 +3,26 @@ import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { createAuthController } from './authController';
 import { createDiscordController } from './discordController';
 import { createNoopDiscordTransport, type DiscordTransport } from './discordTransport';
-import type { ElectronHost, Rectangle } from './electronHost';
-import { isOAuthRedirectUrl, NINTENDO_REDIRECT_SCHEME } from './nintendoAuth';
+import type { ElectronHost, HostTray, Rectangle } from './electronHost';
+import {
+  isNintendoProtocolUrl,
+  isOAuthRedirectUrl,
+  NINTENDO_REDIRECT_SCHEME,
+} from './nintendoAuth';
 import { PlaySessionStore } from './playSession';
 import { createPollingController, type PollingController } from './pollingController';
 import { createIdleBasePresence, toPresencePreviewState } from './previewState';
 import { SettingsStore } from './settingsStore';
 import { TokenVault } from './tokenVault';
-import { createSwitchTemplateRepresentations } from './trayIcon';
+import {
+  createSwitchTemplateRepresentations,
+  createSwitchWindowsTrayRepresentations,
+} from './trayIcon';
 
 const POPOVER_WIDTH = 344;
 const POPOVER_HEIGHT = 368;
 const POPOVER_SCREEN_MARGIN = 8;
+const POPOVER_TRAY_GAP = 4;
 const HIDDEN_STARTUP_ARG = '--hidden';
 const WINDOWS_TITLE_BAR_OVERLAY = {
   color: '#191c25',
@@ -22,13 +30,79 @@ const WINDOWS_TITLE_BAR_OVERLAY = {
   height: 40,
 } as const;
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function formatTrayTooltip(state: AppShellState): string {
+  if (state.auth.status !== 'authenticated') {
+    return 'nxrpc — Sign in to Watcher Account';
+  }
+  if (!state.settings.publishRpc || state.preview.mode === 'paused') {
+    return 'nxrpc — RPC Paused';
+  }
+  if (state.preview.mode === 'grace') {
+    return state.preview.gameName
+      ? `nxrpc — Grace Period (${state.preview.gameName})`
+      : 'nxrpc — Grace Period';
+  }
+  if (
+    (state.preview.mode === 'live' || state.preview.mode === 'discord_offline') &&
+    state.preview.gameName
+  ) {
+    return `nxrpc — Playing ${state.preview.gameName}`;
+  }
+  return 'nxrpc — Idle';
+}
+
 function computePopoverBounds(trayBounds: Rectangle, workArea: Rectangle): Rectangle {
-  const centeredX = Math.round(trayBounds.x + trayBounds.width / 2 - POPOVER_WIDTH / 2);
-  const minX = workArea.x + POPOVER_SCREEN_MARGIN;
-  const maxX = Math.max(minX, workArea.x + workArea.width - POPOVER_WIDTH - POPOVER_SCREEN_MARGIN);
-  const x = Math.max(minX, Math.min(maxX, centeredX));
-  const y = Math.max(workArea.y, trayBounds.y + trayBounds.height + 4);
+  const workLeft = workArea.x;
+  const workTop = workArea.y;
+  const workRight = workArea.x + workArea.width;
+  const workBottom = workArea.y + workArea.height;
+
+  const minX = workLeft + POPOVER_SCREEN_MARGIN;
+  const maxX = Math.max(minX, workRight - POPOVER_WIDTH - POPOVER_SCREEN_MARGIN);
+  const minY = workTop;
+  const maxY = Math.max(minY, workBottom - POPOVER_HEIGHT - POPOVER_TRAY_GAP);
+  const maxMarginY = Math.max(minY, workBottom - POPOVER_HEIGHT - POPOVER_SCREEN_MARGIN);
+
+  if (trayBounds.width <= 0 || trayBounds.height <= 0) {
+    return { x: maxX, y: maxMarginY, width: POPOVER_WIDTH, height: POPOVER_HEIGHT };
+  }
+
+  const trayCenterX = trayBounds.x + trayBounds.width / 2;
+  const trayCenterY = trayBounds.y + trayBounds.height / 2;
+
+  if (trayCenterX < workLeft || trayCenterX >= workRight) {
+    const x = trayCenterX < workLeft ? minX : maxX;
+    const minSideY = Math.min(maxMarginY, workTop + POPOVER_SCREEN_MARGIN);
+    const y = clamp(Math.round(trayCenterY - POPOVER_HEIGHT / 2), minSideY, maxMarginY);
+    return { x, y, width: POPOVER_WIDTH, height: POPOVER_HEIGHT };
+  }
+
+  const x = clamp(Math.round(trayCenterX - POPOVER_WIDTH / 2), minX, maxX);
+  const shouldOpenAbove =
+    trayCenterY >= workBottom ||
+    (trayCenterY >= workTop && trayCenterY >= workTop + workArea.height / 2);
+  const rawY = shouldOpenAbove
+    ? trayBounds.y - POPOVER_HEIGHT - POPOVER_TRAY_GAP
+    : Math.max(workTop, trayBounds.y + trayBounds.height + POPOVER_TRAY_GAP);
+  const y = clamp(rawY, minY, maxY);
+
   return { x, y, width: POPOVER_WIDTH, height: POPOVER_HEIGHT };
+}
+
+function findProtocolUrlArg(argv?: readonly string[]): string | null {
+  if (!argv) {
+    return null;
+  }
+  for (const arg of argv) {
+    if (typeof arg === 'string' && isNintendoProtocolUrl(arg)) {
+      return arg.trim();
+    }
+  }
+  return null;
 }
 
 export interface AppRuntimeOptions {
@@ -74,7 +148,9 @@ export async function createAppRuntime(
 
   const isWindows = host.platform === 'win32';
   const isMac = host.platform === 'darwin';
-  const startHiddenOnWindows = isWindows && host.getStartupArgs().includes(HIDDEN_STARTUP_ARG);
+  const startupArgs = host.getStartupArgs();
+  const coldStartProtocolUrl = findProtocolUrlArg(startupArgs);
+  const startHiddenOnWindows = isWindows && startupArgs.includes(HIDDEN_STARTUP_ARG);
   const syncLaunchAtLogin = (enabled: boolean): void => {
     if (isWindows) {
       host.setLaunchAtLogin(enabled, { args: [HIDDEN_STARTUP_ARG] });
@@ -131,9 +207,20 @@ export async function createAppRuntime(
     webPreferences,
   });
 
+  let tray: HostTray | null = null;
+  let lastTooltip = '';
+  const syncTrayTooltip = (state: AppShellState): void => {
+    if (!tray || isQuitting) return;
+    const nextTooltip = formatTrayTooltip(state);
+    if (nextTooltip === lastTooltip) return;
+    lastTooltip = nextTooltip;
+    tray.setToolTip(nextTooltip);
+  };
+
   let getState!: () => AppShellState;
   const broadcastState = (): AppShellState => {
     const nextState = getState();
+    syncTrayTooltip(nextState);
     for (const win of [popoverWindow, fullWindow]) {
       if (!win.isDestroyed()) {
         win.send(IPC_CHANNELS.SHELL_STATE_CHANGED, nextState);
@@ -158,7 +245,7 @@ export async function createAppRuntime(
 
   const authController = createAuthController({
     host,
-    vault: new TokenVault(dataDir, host.safeStorage),
+    vault: new TokenVault(dataDir, host.safeStorage, host.platform),
     settingsStore,
     clearDiscordPresence: () => discordController.clearPresence(),
     fetchFn,
@@ -233,9 +320,31 @@ export async function createAppRuntime(
     broadcastState();
   });
 
-  const templateImage = host.createTemplateImage(createSwitchTemplateRepresentations());
-  templateImage.setTemplateImage(true);
-  const tray = host.createTray(templateImage, 'nxrpc');
+  const createPlatformTrayImage = (darkTheme: boolean) => {
+    if (isWindows) {
+      return host.createTemplateImage(
+        createSwitchWindowsTrayRepresentations(darkTheme ? 'dark' : 'light'),
+      );
+    }
+    const templateImage = host.createTemplateImage(createSwitchTemplateRepresentations());
+    templateImage.setTemplateImage(true);
+    return templateImage;
+  };
+
+  let lastDarkTheme = host.isDarkTheme();
+  const initialTooltip = formatTrayTooltip(getState());
+  lastTooltip = initialTooltip;
+  const createdTray = host.createTray(createPlatformTrayImage(lastDarkTheme), initialTooltip);
+  tray = createdTray;
+  const unsubscribeThemeUpdated = isWindows
+    ? host.onThemeUpdated(() => {
+        if (isQuitting) return;
+        const nextDarkTheme = host.isDarkTheme();
+        if (nextDarkTheme === lastDarkTheme) return;
+        lastDarkTheme = nextDarkTheme;
+        createdTray.setImage(createPlatformTrayImage(nextDarkTheme));
+      })
+    : null;
 
   const openFullWindow = () => {
     popoverWindow.hide();
@@ -254,7 +363,7 @@ export async function createAppRuntime(
       hidePopover();
       return;
     }
-    const trayBounds = tray.getBounds();
+    const trayBounds = createdTray.getBounds();
     const workArea = host.getWorkAreaForPoint({
       x: Math.round(trayBounds.x + trayBounds.width / 2),
       y: Math.round(trayBounds.y + trayBounds.height / 2),
@@ -312,6 +421,7 @@ export async function createAppRuntime(
 
   const quit = () => {
     isQuitting = true;
+    unsubscribeThemeUpdated?.();
     pollingController.dispose();
     discordController.dispose();
     for (const channel of Object.values(IPC_CHANNELS)) {
@@ -319,7 +429,7 @@ export async function createAppRuntime(
         host.removeIpcHandler(channel);
       }
     }
-    tray.destroy();
+    createdTray.destroy();
     authController.dispose();
     if (!popoverWindow.isDestroyed()) popoverWindow.close();
     if (!fullWindow.isDestroyed()) fullWindow.close();
@@ -398,9 +508,12 @@ export async function createAppRuntime(
     quit();
   });
 
-  tray.onClick(togglePopover);
-  tray.onRightClick(() => {
-    tray.popUpContextMenu([
+  createdTray.onClick(togglePopover);
+  if (isWindows) {
+    createdTray.onDoubleClick(openFullWindow);
+  }
+  createdTray.onRightClick(() => {
+    createdTray.popUpContextMenu([
       { label: 'Open Full Window', accelerator: 'CmdOrCtrl+O', click: openFullWindow },
       {
         label: settings.publishRpc ? 'Pause RPC' : 'Resume RPC',
@@ -421,6 +534,7 @@ export async function createAppRuntime(
 
   host.onBeforeQuit(() => {
     isQuitting = true;
+    unsubscribeThemeUpdated?.();
     pollingController.dispose();
     discordController.dispose();
   });
@@ -432,11 +546,14 @@ export async function createAppRuntime(
   host.registerProtocolClient?.(NINTENDO_REDIRECT_SCHEME);
 
   const handleDeepLinkUrl = (url: string): void => {
-    if (!isOAuthRedirectUrl(url)) {
+    const trimmed = url.trim();
+    if (!isNintendoProtocolUrl(trimmed)) {
       return;
     }
     openFullWindow();
-    void authController.handleOAuthCallbackUrl(url);
+    if (isOAuthRedirectUrl(trimmed)) {
+      void authController.handleOAuthCallbackUrl(trimmed).catch(() => {});
+    }
   };
 
   host.onOpenUrl?.((url) => {
@@ -445,15 +562,17 @@ export async function createAppRuntime(
 
   host.onSecondInstance((argv) => {
     openFullWindow();
-    const callbackUrl = argv?.find((arg) => isOAuthRedirectUrl(arg));
-    if (callbackUrl) {
-      void authController.handleOAuthCallbackUrl(callbackUrl);
+    const callbackUrl = findProtocolUrlArg(argv);
+    if (callbackUrl && isOAuthRedirectUrl(callbackUrl)) {
+      void authController.handleOAuthCallbackUrl(callbackUrl).catch(() => {});
     }
   });
 
   await Promise.all([fullWindow.loadView('full'), popoverWindow.loadView('popover')]);
 
-  if (isWindows && !startHiddenOnWindows) {
+  if (coldStartProtocolUrl) {
+    handleDeepLinkUrl(coldStartProtocolUrl);
+  } else if (isWindows && !startHiddenOnWindows) {
     openFullWindow();
   }
 

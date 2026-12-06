@@ -2,6 +2,13 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+const RETRYABLE_RENAME_ERROR_CODES = new Set(['EPERM', 'EBUSY']);
+const MAX_RENAME_RETRIES = 4;
+const INITIAL_RENAME_RETRY_DELAY_MS = 10;
+
+const syncSleepBuffer =
+  typeof SharedArrayBuffer === 'function' ? new Int32Array(new SharedArrayBuffer(4)) : null;
+
 let tempWriteSeq = 0;
 
 function nextTempPath(filePath: string): string {
@@ -26,7 +33,64 @@ function buildWriteOptions(
   return options.mode !== undefined ? { mode: options.mode } : undefined;
 }
 
-/** Atomically writes text or binary data synchronously via temp-file + rename. */
+function isRetryableRenameError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && RETRYABLE_RENAME_ERROR_CODES.has(code);
+}
+
+function getRetryDelayMs(attempt: number): number {
+  return INITIAL_RENAME_RETRY_DELAY_MS * 2 ** attempt;
+}
+
+function sleepSync(ms: number): void {
+  if (ms <= 0) {
+    return;
+  }
+  if (syncSleepBuffer) {
+    Atomics.wait(syncSleepBuffer, 0, 0, ms);
+    return;
+  }
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    // Fallback when SharedArrayBuffer is unavailable.
+  }
+}
+
+function sleepAsync(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function renameWithRetrySync(tempPath: string, filePath: string): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fsSync.renameSync(tempPath, filePath);
+      return;
+    } catch (error) {
+      if (!isRetryableRenameError(error) || attempt >= MAX_RENAME_RETRIES) {
+        throw error;
+      }
+      sleepSync(getRetryDelayMs(attempt));
+    }
+  }
+}
+
+async function renameWithRetry(tempPath: string, filePath: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await fs.rename(tempPath, filePath);
+      return;
+    } catch (error) {
+      if (!isRetryableRenameError(error) || attempt >= MAX_RENAME_RETRIES) {
+        throw error;
+      }
+      await sleepAsync(getRetryDelayMs(attempt));
+    }
+  }
+}
+
+/** Atomically writes text or binary data synchronously via temp-file + bounded-retry rename. */
 export function writeFileAtomicSync(
   filePath: string,
   data: string | Uint8Array,
@@ -36,7 +100,7 @@ export function writeFileAtomicSync(
   const tempPath = nextTempPath(filePath);
   try {
     fsSync.writeFileSync(tempPath, data, buildWriteOptions(data, options));
-    fsSync.renameSync(tempPath, filePath);
+    renameWithRetrySync(tempPath, filePath);
   } catch (error) {
     try {
       fsSync.rmSync(tempPath, { force: true });
@@ -47,7 +111,7 @@ export function writeFileAtomicSync(
   }
 }
 
-/** Atomically writes text or binary data asynchronously via temp-file + rename. */
+/** Atomically writes text or binary data asynchronously via temp-file + bounded-retry rename. */
 export async function writeFileAtomic(
   filePath: string,
   data: string | Uint8Array,
@@ -57,7 +121,7 @@ export async function writeFileAtomic(
   const tempPath = nextTempPath(filePath);
   try {
     await fs.writeFile(tempPath, data, buildWriteOptions(data, options));
-    await fs.rename(tempPath, filePath);
+    await renameWithRetry(tempPath, filePath);
   } catch (error) {
     await fs.rm(tempPath, { force: true }).catch(() => {});
     throw error;
