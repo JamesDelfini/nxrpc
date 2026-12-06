@@ -87,27 +87,44 @@ function sampleSwitchIconAlpha(x: number, y: number, pixelWidth: number): number
   return Math.max(0, Math.min(1, 0.5 - sdf / aa));
 }
 
-function renderSwitchIconPng(size: number): Buffer {
+type RgbColor = readonly [number, number, number];
+
+const MACOS_TEMPLATE_RGB: RgbColor = [0, 0, 0];
+const WINDOWS_DARK_TASKBAR_RGB: RgbColor = [255, 255, 255];
+const WINDOWS_LIGHT_TASKBAR_RGB: RgbColor = [24, 26, 31];
+
+function renderSwitchIconPng(size: number, rgb: RgbColor): Buffer {
   const rgba = new Uint8Array(size * size * 4);
   const scale = 18 / size;
   for (let py = 0; py < size; py += 1) {
     for (let px = 0; px < size; px += 1) {
       const alpha = sampleSwitchIconAlpha((px + 0.5) * scale, (py + 0.5) * scale, scale);
       const idx = (py * size + px) * 4;
-      // Template images on macOS use pure black + alpha; macOS tints white/grey per menu bar theme.
-      rgba[idx] = 0;
-      rgba[idx + 1] = 0;
-      rgba[idx + 2] = 0;
+      rgba[idx] = rgb[0];
+      rgba[idx + 1] = rgb[1];
+      rgba[idx + 2] = rgb[2];
       rgba[idx + 3] = Math.round(alpha * 255);
     }
   }
   return encodeRgbaPng(size, size, rgba);
 }
 
-/** Generates 1x (18x18) and 2x (36x36) PNG buffers for the macOS template tray icon. */
+/** Generates 1x (18x18) and 2x (36x36) pure-black PNG buffers for the macOS template tray icon. */
 export function createSwitchTemplateRepresentations(): TemplateImageRepresentation[] {
   return [
-    { width: 18, height: 18, pngBuffer: renderSwitchIconPng(18), scaleFactor: 1 },
-    { width: 36, height: 36, pngBuffer: renderSwitchIconPng(36), scaleFactor: 2 },
+    { width: 18, height: 18, pngBuffer: renderSwitchIconPng(18, MACOS_TEMPLATE_RGB), scaleFactor: 1 },
+    { width: 36, height: 36, pngBuffer: renderSwitchIconPng(36, MACOS_TEMPLATE_RGB), scaleFactor: 2 },
+  ];
+}
+
+/** Generates 1x/1.5x/2x monochrome Switch PNG buffers tuned for Windows dark or light taskbars. */
+export function createSwitchWindowsTrayRepresentations(
+  theme: 'dark' | 'light',
+): TemplateImageRepresentation[] {
+  const rgb = theme === 'dark' ? WINDOWS_DARK_TASKBAR_RGB : WINDOWS_LIGHT_TASKBAR_RGB;
+  return [
+    { width: 16, height: 16, pngBuffer: renderSwitchIconPng(16, rgb), scaleFactor: 1 },
+    { width: 24, height: 24, pngBuffer: renderSwitchIconPng(24, rgb), scaleFactor: 1.5 },
+    { width: 32, height: 32, pngBuffer: renderSwitchIconPng(32, rgb), scaleFactor: 2 },
   ];
 }

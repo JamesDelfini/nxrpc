@@ -6,6 +6,7 @@ import {
   app,
   ipcMain,
   nativeImage,
+  nativeTheme,
   safeStorage,
   screen,
   session,
@@ -76,6 +77,13 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
   return {
     platform: process.platform,
     getStartupArgs: () => [...process.argv],
+    isDarkTheme: () => nativeTheme.shouldUseDarkColors,
+    onThemeUpdated: (listener) => {
+      nativeTheme.on('updated', listener);
+      return () => {
+        nativeTheme.off('updated', listener);
+      };
+    },
     requestSingleInstanceLock: () => {
       if (lockResult === null) {
         lockResult = app.requestSingleInstanceLock();
@@ -302,6 +310,9 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         onClick: (listener) => {
           tray.on('click', () => listener());
         },
+        onDoubleClick: (listener) => {
+          tray.on('double-click', () => listener());
+        },
         onRightClick: (listener) => {
           tray.on('right-click', () => listener());
         },
@@ -315,6 +326,13 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
             ),
           );
           tray.popUpContextMenu(menu);
+        },
+        setImage: (nextImage: HostImage) => {
+          const nextNative = nativeImages.get(nextImage);
+          if (!nextNative) {
+            throw new Error('Expected HostImage created by createTemplateImage');
+          }
+          tray.setImage(nextNative);
         },
         setToolTip: (nextTooltip) => tray.setToolTip(nextTooltip),
         destroy: () => tray.destroy(),
