@@ -77,8 +77,12 @@ export function createPkceFlow(): PendingPkceFlow {
   return { state, codeVerifier, authorizeUrl: url.toString() };
 }
 
+export function isNintendoProtocolUrl(url: string): boolean {
+  return url.trim().toLowerCase().startsWith(`${NINTENDO_REDIRECT_SCHEME}://`);
+}
+
 export function isOAuthRedirectUrl(url: string): boolean {
-  return url.startsWith(NINTENDO_REDIRECT_URI);
+  return url.trim().toLowerCase().startsWith(NINTENDO_REDIRECT_URI);
 }
 
 function constantTimeEquals(a: string, b: string): boolean {

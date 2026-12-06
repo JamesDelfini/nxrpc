@@ -1,3 +1,7 @@
+import {
+  getCredentialDecryptionFailedMessage,
+  getEncryptionUnavailableMessage,
+} from '../shared/credentialCopy';
 import type { AuthSessionState } from '../shared/types';
 import type { ElectronHost, HostOAuthWindow } from './electronHost';
 import {
@@ -124,7 +128,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
       ...authState,
       status: 'vault_unavailable',
       pendingSystemBrowserUrl: false,
-      errorMessage: 'macOS Keychain encryption is unavailable. Refusing plaintext credential storage.',
+      errorMessage: getEncryptionUnavailableMessage(deps.host.platform),
     };
     deps.onStateChanged();
     return false;
@@ -262,14 +266,14 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
       authState = {
         ...authState,
         status: 'vault_unavailable',
-        errorMessage: 'macOS Keychain encryption is unavailable. Refusing plaintext credential storage.',
+        errorMessage: getEncryptionUnavailableMessage(deps.host.platform),
       };
     } else if (vaultLoad.status === 'decryption_failed') {
       authState = {
         ...authState,
         status: 'reauth_required',
         reauthPrompt: 'Re-authenticate Watcher Account',
-        errorMessage: 'Keychain decryption failed for the stored Auth Session.',
+        errorMessage: getCredentialDecryptionFailedMessage(deps.host.platform),
       };
     } else if (vaultLoad.status === 'loaded') {
       authSecrets = vaultLoad.secrets;
@@ -469,13 +473,14 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     await deps.vault.clear();
     await deps.settingsStore.update({ targetNsaId: null });
     await deps.host.clearPartitionStorage(OAUTH_PARTITION).catch(() => {});
+    const encryptionAvailable = await deps.vault.isEncryptionAvailable();
     authState = {
-      status: (await deps.vault.isEncryptionAvailable()) ? 'unauthenticated' : 'vault_unavailable',
+      status: encryptionAvailable ? 'unauthenticated' : 'vault_unavailable',
       hasSessionToken: false,
       pendingSystemBrowserUrl: false,
       activeFProvider: null,
       watcherAccount: null,
-      errorMessage: null,
+      errorMessage: encryptionAvailable ? null : getEncryptionUnavailableMessage(deps.host.platform),
       reauthPrompt: null,
     };
     deps.onStateChanged();

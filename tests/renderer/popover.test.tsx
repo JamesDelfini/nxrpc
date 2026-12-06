@@ -228,4 +228,41 @@ describe('Variant B Popover via window.nxrpc seam', () => {
     await user.keyboard('{Control>}o{/Control}');
     expect(api.openFullWindow).toHaveBeenCalledTimes(1);
   });
+
+  it('renders OS-accurate credential encryption unavailable banner on win32 and darwin', async () => {
+    const winState = makePopoverState('idle');
+    installNxrpcBridge({
+      ...winState,
+      platform: 'win32',
+      auth: {
+        ...winState.auth,
+        status: 'vault_unavailable',
+        errorMessage: 'Windows credential encryption is unavailable. Refusing plaintext credential storage.',
+      },
+    });
+
+    render(<App view="popover" />);
+    const winBanner = await screen.findByRole('button', {
+      name: /Windows credential encryption unavailable/i,
+    });
+    expect(winBanner).toBeInTheDocument();
+    expect(winBanner.textContent).not.toMatch(/keychain/i);
+
+    cleanup();
+    const macState = makePopoverState('idle');
+    installNxrpcBridge({
+      ...macState,
+      platform: 'darwin',
+      auth: {
+        ...macState.auth,
+        status: 'vault_unavailable',
+        errorMessage: 'macOS Keychain encryption is unavailable. Refusing plaintext credential storage.',
+      },
+    });
+
+    render(<App view="popover" />);
+    expect(
+      await screen.findByRole('button', { name: /macOS Keychain encryption unavailable/i }),
+    ).toBeInTheDocument();
+  });
 });
