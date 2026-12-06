@@ -8,6 +8,7 @@ import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerDMG as BaseMakerDMG } from '@electron-forge/maker-dmg';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { VitePlugin } from '@electron-forge/plugin-vite';
+import { MakerInnoSetup } from './src/packaging/makerInnoSetup';
 
 const execFileAsync = promisify(execFile);
 
@@ -70,14 +71,22 @@ class MakerDMG extends BaseMakerDMG {
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ENTITLEMENTS_PATH = path.join(ROOT_DIR, 'entitlements.mac.plist');
+const APP_ICON_BASE_PATH = path.join(ROOT_DIR, 'assets', 'icons', 'nxrpc');
+const WINDOWS_ICON_PATH = `${APP_ICON_BASE_PATH}.ico`;
 const LOCAL_SIGNING_IDENTITY_PREFIXES = ['nxrpc Local', 'Apple Development', 'Developer ID Application'];
 
 type PackagerConfig = NonNullable<ForgeConfig['packagerConfig']>;
 type PackagerOsxSignConfig = Exclude<PackagerConfig['osxSign'], true | undefined>;
+type PackagerWindowsSignConfig = Exclude<PackagerConfig['windowsSign'], true | undefined>;
 
 export interface MacPackagingSecurityConfig {
   osxSign?: PackagerOsxSignConfig;
   osxNotarize?: PackagerConfig['osxNotarize'];
+}
+
+export interface WindowsPackagingSecurityConfig {
+  windowsSign?: PackagerWindowsSignConfig;
+  innoSignToolCommand?: string;
 }
 
 function discoverMacCodeSigningIdentities(): string[] {
@@ -186,15 +195,69 @@ export function resolveMacPackagingConfig(
   };
 }
 
+/**
+ * Resolves optional Windows Authenticode signing configuration for both `@electron/windows-sign`
+ * (packaged `.exe`) and Inno Setup `SignTool` (`nxrpc-<version>-<arch>-setup.exe`), defaulting
+ * cleanly to unsigned builds when no signing environment variables are supplied.
+ */
+export function resolveWindowsPackagingConfig(
+  env: Record<string, string | undefined>,
+): WindowsPackagingSecurityConfig {
+  if (env.NXRPC_SKIP_SIGN === '1') {
+    return {};
+  }
+
+  const certificateFile =
+    env.WINDOWS_CERTIFICATE_FILE?.trim() || env.WINDOWS_CERT_FILE?.trim();
+  const certificatePassword =
+    env.WINDOWS_CERTIFICATE_PASSWORD?.trim() || env.WINDOWS_CERT_PASSWORD?.trim();
+  const timestampServer = env.WINDOWS_TIMESTAMP_SERVER?.trim();
+  const signToolPath = env.WINDOWS_SIGNTOOL_PATH?.trim();
+  const explicitSignCommand = env.WINDOWS_SIGN_COMMAND?.trim();
+
+  let windowsSign: PackagerWindowsSignConfig | undefined;
+  if (certificateFile) {
+    windowsSign = {
+      certificateFile,
+      ...(certificatePassword ? { certificatePassword } : {}),
+      ...(timestampServer ? { timestampServer } : {}),
+      ...(signToolPath ? { signToolPath } : {}),
+    };
+  }
+
+  let innoSignToolCommand = explicitSignCommand;
+  if (!innoSignToolCommand && certificateFile) {
+    const signTool = signToolPath || 'signtool.exe';
+    const tsUrl = timestampServer || 'http://timestamp.digicert.com';
+    const passwordPart = certificatePassword ? ` /p "${certificatePassword}"` : '';
+    innoSignToolCommand = `${signTool} sign /fd sha256 /tr ${tsUrl} /td sha256 /f "${certificateFile}"${passwordPart} $f`;
+  }
+
+  return {
+    ...(windowsSign ? { windowsSign } : {}),
+    ...(innoSignToolCommand ? { innoSignToolCommand } : {}),
+  };
+}
+
 const macSecurity = resolveMacPackagingConfig(process.env);
+const windowsSecurity = resolveWindowsPackagingConfig(process.env);
 
 const config: ForgeConfig = {
   packagerConfig: {
     name: 'nxrpc',
     executableName: 'nxrpc',
+    icon: APP_ICON_BASE_PATH,
+    extraResource: [WINDOWS_ICON_PATH],
     appBundleId: 'dev.nxrpc.app',
     appCategoryType: 'public.app-category.utilities',
     asar: true,
+    win32metadata: {
+      CompanyName: 'nxrpc',
+      FileDescription: 'nxrpc — Nintendo Switch Discord Rich Presence',
+      OriginalFilename: 'nxrpc.exe',
+      ProductName: 'nxrpc',
+      InternalName: 'nxrpc',
+    },
     protocols: [
       {
         name: 'Nintendo Account OAuth Callback',
@@ -205,11 +268,18 @@ const config: ForgeConfig = {
       LSUIElement: true,
     },
     ...macSecurity,
+    ...(windowsSecurity.windowsSign ? { windowsSign: windowsSecurity.windowsSign } : {}),
   },
   makers: [
-    new MakerZIP({}, ['darwin']),
+    new MakerZIP({}, ['darwin', 'win32']),
     new MakerDMG({
       format: 'ULFO',
+    }),
+    new MakerInnoSetup({
+      setupIconFile: WINDOWS_ICON_PATH,
+      ...(windowsSecurity.innoSignToolCommand
+        ? { signToolCommand: windowsSecurity.innoSignToolCommand }
+        : {}),
     }),
   ],
   plugins: [

@@ -26,6 +26,7 @@ import type {
   TemplateImageRepresentation,
   TrayMenuItem,
 } from './electronHost';
+import { resolveWindowsWindowIconPath } from './windowIcon';
 
 export interface SmokeHostObserver {
   onWindowCreated: (details: {
@@ -149,6 +150,14 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       if (process.platform === 'win32' && options.autoHideMenuBar) {
         Menu.setApplicationMenu(null);
       }
+      const windowIcon =
+        options.icon ??
+        resolveWindowsWindowIconPath({
+          platform: process.platform,
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        });
       const win = new BrowserWindow({
         width: options.width,
         height: options.height,
@@ -162,6 +171,7 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         skipTaskbar: options.skipTaskbar,
         autoHideMenuBar: options.autoHideMenuBar,
         title: options.title,
+        ...(windowIcon ? { icon: windowIcon } : {}),
         titleBarStyle: options.titleBarStyle,
         titleBarOverlay: options.titleBarOverlay,
         backgroundColor: options.kind === 'popover' ? '#00000000' : '#16181f',
@@ -227,10 +237,17 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
       };
     },
     createOAuthWindow: (options: OAuthWindowOptions): HostOAuthWindow => {
+      const windowIcon = resolveWindowsWindowIconPath({
+        platform: process.platform,
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        appPath: app.getAppPath(),
+      });
       const win = new BrowserWindow({
         width: options.width,
         height: options.height,
         title: options.title,
+        ...(windowIcon ? { icon: windowIcon } : {}),
         show: true,
         resizable: true,
         backgroundColor: '#16181f',

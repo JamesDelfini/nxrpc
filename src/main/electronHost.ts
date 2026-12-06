@@ -27,6 +27,7 @@ export interface HostWindowOptions {
   skipTaskbar?: boolean;
   autoHideMenuBar?: boolean;
   title: string;
+  icon?: string;
   titleBarStyle?: 'default' | 'hidden' | 'hiddenInset';
   titleBarOverlay?: boolean | HostTitleBarOverlay;
   webPreferences: {
