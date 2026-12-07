@@ -117,6 +117,23 @@ node scripts/release.mjs --arch=x64,arm64
 
 ---
 
+## Credits & Open Source
+
+### APIs & Services
+- **[`nxapi-znca-api`](https://github.com/samuelthomas2774/nxapi-znca-api) & [`nxapi-auth`](https://nxapi-auth.fancy.org.uk/)** (by Samuel Thomas / [`nxapi`](https://github.com/samuelthomas2774/nxapi)) — Default hosted Coral v4 `Attestation Provider` (`f`-token signing and binary request/response encryption) and free OAuth 2.0 `client_credentials` authorization. `nxrpc` implements the documented HTTP and OAuth 2.0 protocol cleanly from scratch under MIT without bundling or linking AGPL-licensed code.
+- **Nintendo Account OAuth 2.0 & Switch Online (Coral v4)** — Official Nintendo Account authorization and Switch Online friend-presence endpoints.
+- **Discord Rich Presence** — Local Discord Desktop IPC protocol for displaying live gameplay activity.
+
+### Open-Source Libraries & Tooling
+- **Desktop & UI:** [Electron](https://www.electronjs.org/), [React](https://react.dev/)
+- **Discord RPC:** [`@xhayper/discord-rpc`](https://github.com/xhayper/discord-rpc), [`discord-api-types`](https://github.com/discordjs/discord-api-types)
+- **Build & Packaging:** [TypeScript](https://www.typescriptlang.org/), [Vite](https://vite.dev/), [Electron Forge](https://www.electronforge.io/) (`@electron-forge/plugin-vite`, `@electron-forge/maker-dmg`, `@electron-forge/maker-zip`, `@electron/osx-sign`, `@electron/notarize`), [Inno Setup](https://jrsoftware.org/isinfo.php)
+- **Testing:** [Vitest](https://vitest.dev/), [Testing Library](https://testing-library.com/) (`@testing-library/react`, `@testing-library/user-event`, `@testing-library/jest-dom`), [jsdom](https://github.com/jsdom/jsdom)
+
+> *Disclaimer: `nxrpc` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Nintendo Co., Ltd. or Discord Inc. All trademarks belong to their respective owners.*
+
+---
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
