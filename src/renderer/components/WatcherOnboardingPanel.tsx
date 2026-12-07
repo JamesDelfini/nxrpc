@@ -8,7 +8,6 @@ interface WatcherOnboardingPanelProps {
   fProviderCustomUrl: string | null;
   nxapiAuthClientId: string | null;
   zncaConsentAccepted: boolean;
-  onStartOAuthWindow: () => void;
   onOpenOAuthSystemBrowser: () => void;
   onSubmitOAuthRedirectUrl: (url: string) => void;
   onRetryAuthSession: () => void;
@@ -22,7 +21,6 @@ export function WatcherOnboardingPanel({
   fProviderCustomUrl,
   nxapiAuthClientId,
   zncaConsentAccepted,
-  onStartOAuthWindow,
   onOpenOAuthSystemBrowser,
   onSubmitOAuthRedirectUrl,
   onRetryAuthSession,
@@ -31,10 +29,21 @@ export function WatcherOnboardingPanel({
 }: WatcherOnboardingPanelProps) {
   const [pastedUrl, setPastedUrl] = useState('');
   const isSigningIn = auth.status === 'signing_in';
+  const isWaitingForBrowser = auth.pendingSystemBrowserUrl && !isSigningIn;
   const isVaultUnavailable = auth.status === 'vault_unavailable';
   const requiresHostedConsent = fProviderCustomUrl === null;
   const isConsentBlocked = requiresHostedConsent && !zncaConsentAccepted;
   const disableSignInActions = isVaultUnavailable || isConsentBlocked;
+  const badgeLabel = isSigningIn
+    ? 'Signing In…'
+    : isWaitingForBrowser
+      ? 'Waiting for Browser'
+      : 'Setup Required';
+  const primaryButtonLabel = isSigningIn
+    ? 'Completing Sign-In…'
+    : isWaitingForBrowser
+      ? 'Reopen Browser (Watcher Account) ↗'
+      : 'Sign In with Browser (Watcher Account) ↗';
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -47,7 +56,7 @@ export function WatcherOnboardingPanel({
     <section className="fw-panel fw-onboarding-panel">
       <div className="fw-panel-head">
         <h2>Watcher Account Setup</h2>
-        <span className="state-badge">{isSigningIn ? 'Signing In…' : 'Setup Required'}</span>
+        <span className="state-badge">{badgeLabel}</span>
       </div>
 
       {auth.reauthPrompt || auth.errorMessage ? (
@@ -149,17 +158,9 @@ export function WatcherOnboardingPanel({
           type="button"
           className="fw-primary-btn"
           disabled={isSigningIn || disableSignInActions}
-          onClick={onStartOAuthWindow}
-        >
-          {isSigningIn ? 'Waiting for Nintendo Sign-In…' : 'Sign In with Watcher Account'}
-        </button>
-        <button
-          type="button"
-          className="footer-btn"
-          disabled={disableSignInActions}
           onClick={onOpenOAuthSystemBrowser}
         >
-          Open in System Browser
+          {primaryButtonLabel}
         </button>
       </div>
       {isConsentBlocked ? (
@@ -168,10 +169,17 @@ export function WatcherOnboardingPanel({
           enable sign-in.
         </div>
       ) : null}
+      {isWaitingForBrowser ? (
+        <div className="fw-alert info" role="status">
+          Browser opened — sign in with your Watcher Account and click{' '}
+          <strong>Select this account</strong>. nxrpc will finish automatically, or right-click that
+          button, copy the link, and paste it below.
+        </div>
+      ) : null}
 
       <form className="fw-fallback-form" onSubmit={handleSubmit}>
         <label htmlFor="oauth-redirect-url" className="fw-field-label">
-          Paste Redirect URL (for passkeys, 2FA, or external password managers)
+          Manual Fallback: Paste Redirect URL (if your browser didn&apos;t return automatically)
         </label>
         <div className="fw-input-row">
           <input

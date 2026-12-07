@@ -14,7 +14,6 @@ interface FullWindowViewProps {
   nowMs: number;
   onUpdateSettings: (patch: Partial<ActivityToggleSettings>) => void;
   onPollNow: () => void;
-  onStartOAuthWindow: () => void;
   onOpenOAuthSystemBrowser: () => void;
   onSubmitOAuthRedirectUrl: (url: string) => void;
   onRetryAuthSession: () => void;
@@ -33,7 +32,6 @@ export function FullWindowView({
   nowMs,
   onUpdateSettings,
   onPollNow,
-  onStartOAuthWindow,
   onOpenOAuthSystemBrowser,
   onSubmitOAuthRedirectUrl,
   onRetryAuthSession,
@@ -115,7 +113,6 @@ export function FullWindowView({
             fProviderCustomUrl={fProviderCustomUrl}
             nxapiAuthClientId={nxapiAuthClientId}
             zncaConsentAccepted={zncaConsentAccepted}
-            onStartOAuthWindow={onStartOAuthWindow}
             onOpenOAuthSystemBrowser={onOpenOAuthSystemBrowser}
             onSubmitOAuthRedirectUrl={onSubmitOAuthRedirectUrl}
             onRetryAuthSession={onRetryAuthSession}

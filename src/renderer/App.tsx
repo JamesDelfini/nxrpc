@@ -79,7 +79,6 @@ export function App({ view }: AppProps) {
       nowMs={nowMs}
       onUpdateSettings={handleUpdateSettings}
       onPollNow={handlePollNow}
-      onStartOAuthWindow={() => void window.nxrpc.startOAuthWindow().then(applyResolvedState)}
       onOpenOAuthSystemBrowser={() => void window.nxrpc.openOAuthSystemBrowser().then(applyResolvedState)}
       onSubmitOAuthRedirectUrl={(url) => void window.nxrpc.submitOAuthRedirectUrl(url).then(applyResolvedState)}
       onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(applyResolvedState)}
