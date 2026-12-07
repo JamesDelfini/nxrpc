@@ -83,12 +83,12 @@ export function validateSmokeReadyReport(readyReport, { platform, smokeTempDir }
       false,
       `${win.kind} BrowserWindow must enforce nodeIntegration: false`,
     );
-    const expectedInitialVisible = platform === 'win32' && win.kind === 'full';
+    const expectedInitialVisible = win.kind === 'full';
     assert.equal(
       win.initialVisible,
       expectedInitialVisible,
       expectedInitialVisible
-        ? 'Windows Full Window must open automatically on normal boot'
+        ? 'Full Window must open automatically on unauthenticated boot'
         : `${win.kind} window must stay hidden on boot`,
     );
   }

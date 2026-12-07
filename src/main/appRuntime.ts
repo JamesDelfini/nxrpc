@@ -571,9 +571,13 @@ export async function createAppRuntime(
 
   await Promise.all([fullWindow.loadView('full'), popoverWindow.loadView('popover')]);
 
+  const shouldOpenFullWindowOnBoot =
+    (isWindows && !startHiddenOnWindows) ||
+    (isMac && authController.getSnapshot().auth.status !== 'authenticated');
+
   if (coldStartProtocolUrl) {
     handleDeepLinkUrl(coldStartProtocolUrl);
-  } else if (isWindows && !startHiddenOnWindows) {
+  } else if (shouldOpenFullWindowOnBoot) {
     openFullWindow();
   }
 

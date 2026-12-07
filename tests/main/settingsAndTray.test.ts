@@ -357,6 +357,8 @@ describe('Ticket 02: Windows tray icon, taskbar-aware popover, double-click & li
 
     const macTray = macHarness.createdTrays[0]!;
     const macFull = macHarness.createdWindows.find((w) => w.options.kind === 'full')!.win;
+    macFull.close();
+    expect(macFull.isVisible()).toBe(false);
     macTray.triggerDoubleClick();
     expect(macFull.isVisible()).toBe(false);
   });

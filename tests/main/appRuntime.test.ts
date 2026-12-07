@@ -60,7 +60,7 @@ describe('createAppRuntime', () => {
     expect(Object.values(IPC_CHANNELS)).not.toContain('nxrpc:start-oauth-window');
   });
 
-  it('hides Dock by default, keeps windows hidden on boot, and focuses Full Window on second-instance launch', async () => {
+  it('hides Dock by default, opens Full Window on unauthenticated macOS boot, and re-focuses on second-instance launch', async () => {
     const harness = createRuntimeTestHarness({ singleInstanceLock: true });
     createdTempDirs.push(harness.dataDir);
 
@@ -74,17 +74,45 @@ describe('createAppRuntime', () => {
     const popoverEntry = harness.createdWindows.find((w) => w.options.kind === 'popover');
     expect(fullEntry).toBeDefined();
     expect(popoverEntry).toBeDefined();
-    expect(fullEntry!.win.isVisible()).toBe(false);
+    expect(fullEntry!.win.isVisible()).toBe(true);
+    expect(fullEntry!.win.focusedCount).toBe(1);
+    expect(runtime.getState().fullWindowVisible).toBe(true);
     expect(popoverEntry!.win.isVisible()).toBe(false);
+
+    // Closing Full Window hides to menu bar; second-instance launch re-shows and focuses it
+    fullEntry!.win.close();
+    expect(fullEntry!.win.isVisible()).toBe(false);
 
     harness.triggerSecondInstance();
 
     expect(fullEntry!.win.isVisible()).toBe(true);
-    expect(fullEntry!.win.focusedCount).toBe(1);
+    expect(fullEntry!.win.focusedCount).toBe(2);
     expect(fullEntry!.options.titleBarStyle).toBe('hiddenInset');
     expect(fullEntry!.options.titleBarOverlay).toBeUndefined();
     expect(fullEntry!.options.autoHideMenuBar).toBeUndefined();
     expect(runtime.getState().platform).toBe('darwin');
+  });
+
+  it('keeps windows hidden on boot on macOS when already authenticated and focuses Full Window on second-instance launch', async () => {
+    const harness = createRuntimeTestHarness({ singleInstanceLock: true });
+    createdTempDirs.push(harness.dataDir);
+    seedAuthenticatedVault(harness.dataDir);
+
+    const runtime = (await createAppRuntime(harness.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(runtime);
+
+    const fullEntry = harness.createdWindows.find((w) => w.options.kind === 'full')!;
+    const popoverEntry = harness.createdWindows.find((w) => w.options.kind === 'popover')!;
+    expect(runtime.getState().auth.status).toBe('authenticated');
+    expect(fullEntry.win.isVisible()).toBe(false);
+    expect(fullEntry.win.focusedCount).toBe(0);
+    expect(runtime.getState().fullWindowVisible).toBe(false);
+    expect(popoverEntry.win.isVisible()).toBe(false);
+
+    harness.triggerSecondInstance();
+
+    expect(fullEntry.win.isVisible()).toBe(true);
+    expect(fullEntry.win.focusedCount).toBe(1);
   });
 
   it('opens and focuses Full Window on normal Windows launch with dark titleBarOverlay and disabled menu bar', async () => {

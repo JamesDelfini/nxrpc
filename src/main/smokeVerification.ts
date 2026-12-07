@@ -168,7 +168,7 @@ export async function startSmokeVerificationHarness(options: {
     fullWindowVisibleAfterSecondInstance: false,
   };
 
-  if (process.platform === 'win32' && !fullEntry.win.isDestroyed() && fullEntry.win.isVisible()) {
+  if (!fullEntry.win.isDestroyed() && fullEntry.win.isVisible()) {
     fullEntry.win.hide();
   }
 

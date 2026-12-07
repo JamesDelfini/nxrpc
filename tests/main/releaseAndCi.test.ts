@@ -212,7 +212,7 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       hasLaunchSwitchInPopover: false,
     };
 
-    // Valid macOS smoke report passes
+    // Valid macOS smoke report passes (unauthenticated smoke boot opens Full Window automatically)
     expect(() =>
       validateSmokeReadyReport(
         {
@@ -221,7 +221,7 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
           isPackaged: true,
           userDataPath: smokeTempDir,
           windows: [
-            { kind: 'full', sandbox: true, contextIsolation: true, nodeIntegration: false, initialVisible: false },
+            { kind: 'full', sandbox: true, contextIsolation: true, nodeIntegration: false, initialVisible: true },
             { kind: 'popover', sandbox: true, contextIsolation: true, nodeIntegration: false, initialVisible: false },
           ],
           tabMetrics: [
