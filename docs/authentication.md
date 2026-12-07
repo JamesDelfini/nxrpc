@@ -50,15 +50,15 @@ Because embedding an Android runtime/emulator inside a lightweight desktop compa
 | Coral v4 `/v4/Friend/List` payloads | Nintendo Coral v4 ↔ your configured `Attestation Provider` (for binary encryption/decryption) | **Never** persisted to disk. |
 | `totalPlayTime` & `firstPlayedAt` | Stripped immediately during `/v4/Friend/List` parsing in Main | **Never** stored, logged, sent over IPC, or published to Discord. |
 | `nxapi-auth` Bearer & refresh tokens | `nxapi-auth.fancy.org.uk` → `nxapi-znca-api.fancy.org.uk` | **Memory-only** — never written to `settings.json` or `auth-session.vault`. |
-| `nxapi-auth` Client ID & Discord Client IDs | Optional user-entered settings (no hardcoded personal IDs in source) | Non-secret IDs saved locally in `settings.json`. |
+| `nxapi-auth` Client ID & optional Custom Discord Client ID | User-entered settings (`discordClientId` overrides the built-in public `nxrpc` Discord app) | Non-secret IDs saved locally in `settings.json`. |
 
 Before `nxrpc` ever contacts hosted `nxapi-znca-api`, the onboarding screen presents the [`nxapi-znca-api` Public API Terms](https://github.com/samuelthomas2774/nxapi-znca-api/blob/main/docs/public-api-terms.md) and requires explicit consent.
 
 ---
 
-## 4. Setting Up Your Optional Client IDs
+## 4. Setting Up Client IDs
 
-`nxrpc` ships with **no hardcoded personal Client IDs** in source code. Configure them once in the app UI (persisted locally in `settings.json`):
+Configure these once in the app UI (persisted locally in `settings.json`):
 
 ### A. `nxapi-auth` Public Client ID (for hosted `nxapi-znca-api`)
 1. Visit [`https://nxapi-auth.fancy.org.uk/`](https://nxapi-auth.fancy.org.uk/) and create an OAuth 2.0 client:
@@ -66,15 +66,14 @@ Before `nxrpc` ever contacts hosted `nxapi-znca-api`, the onboarding screen pres
    - **Scopes:** `ca:gf`, `ca:er`, `ca:dr`
 2. Copy the generated **Client ID** and paste it into **Watcher Account Setup** (or **Activity & System Settings → nxapi-auth Public Client ID**), or export `NXAPI_AUTH_CLIENT_ID` in your shell environment.
 
-### B. Hardware-Specific Discord Application IDs (`Nintendo Switch` / `Nintendo Switch 2`)
+### B. Custom Discord Client ID (Optional)
 Discord locks the bold top title of every Rich Presence card to the **Application Name** registered in the Discord Developer Portal (local RPC IPC cannot override it dynamically).
 
-To display **`Nintendo Switch`** when playing on Switch and **`Nintendo Switch 2`** when playing on Switch 2:
-1. Go to the [Discord Developer Portal](https://discord.com/developers/applications).
-2. Create an application named **`Nintendo Switch`** and copy its **Application ID** into **Settings → Nintendo Switch Discord Client ID**.
-3. *(Optional)* Create a second application named **`Nintendo Switch 2`** and copy its **Application ID** into **Settings → Nintendo Switch 2 Discord Client ID**.
-   - If you only configure one of the two IDs, `nxrpc` automatically uses it for both consoles.
-   - When both are configured, `nxrpc` automatically switches Discord IPC connections based on the `Target Profile`'s active console (`PresencePlatform` `1` = Switch, `2` = Switch 2).
+- By default, `nxrpc` connects using the built-in public **`nxrpc`** Discord Application ID so Rich Presence works immediately out of the box.
+- To display a custom name such as **`Nintendo Switch`** or **`Nintendo Switch 2`** instead of `nxrpc`:
+  1. Go to the [Discord Developer Portal](https://discord.com/developers/applications).
+  2. Create an application with the exact name you want shown (for example **`Nintendo Switch`** or **`Nintendo Switch 2`**).
+  3. Copy its **Application ID** into **Activity & System Settings → Custom Discord Client ID (optional)** (click **Use Default (nxrpc)** anytime to revert).
 
 ---
 

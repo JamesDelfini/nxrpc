@@ -7,6 +7,7 @@ interface DiscordActivityCardProps {
   preview: PresencePreviewState;
   settings: ActivityToggleSettings;
   nowMs: number;
+  hasCustomDiscordClientId?: boolean;
 }
 
 function FallbackArtwork({ gameName }: { gameName: string | null }) {
@@ -45,7 +46,12 @@ function FallbackArtwork({ gameName }: { gameName: string | null }) {
   );
 }
 
-export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivityCardProps) {
+export function DiscordActivityCard({
+  preview,
+  settings,
+  nowMs,
+  hasCustomDiscordClientId = false,
+}: DiscordActivityCardProps) {
   const presentation = getPreviewPresentation(preview, nowMs);
   const hasGame = Boolean(preview.gameName);
   const elapsedSec =
@@ -53,7 +59,7 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
       ? Math.max(0, Math.floor((nowMs - preview.startedAtEpochMs) / 1000))
       : null;
 
-  const hardwareTitle = `Nintendo ${preview.platform ?? 'Switch'}`;
+  const appTitle = hasCustomDiscordClientId ? `Nintendo ${preview.platform ?? 'Switch'}` : 'nxrpc';
   const stateLine = hasGame
     ? settings.showSysDescription && preview.sysDescription
       ? preview.sysDescription
@@ -82,7 +88,7 @@ export function DiscordActivityCard({ preview, settings, nowMs }: DiscordActivit
         </div>
 
         <div className="discord-meta">
-          <div className="discord-game">{hasGame ? hardwareTitle : 'Not in a game'}</div>
+          <div className="discord-game">{hasGame ? appTitle : 'Not in a game'}</div>
           {hasGame ? <div className="discord-details">{preview.gameName}</div> : null}
           {stateLine ? <div className="discord-sub">{stateLine}</div> : null}
           {elapsedSec != null ? (

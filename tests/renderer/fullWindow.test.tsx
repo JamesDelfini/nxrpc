@@ -270,8 +270,7 @@ describe('Full Window shell via window.nxrpc seam', () => {
         publish({
           ...nextBase,
           settings: curr.settings,
-          discordSwitchClientId: curr.discordSwitchClientId,
-          discordSwitch2ClientId: curr.discordSwitch2ClientId,
+          discordClientId: curr.discordClientId,
           preview: {
             ...nextBase.preview,
             outgoingDiscordPayload: buildPayloadForState(mode, curr.settings),
@@ -287,28 +286,33 @@ describe('Full Window shell via window.nxrpc seam', () => {
 
     expect(fullScope.getByTestId('raw-rpc-payload')).toHaveTextContent('null // No activity published to Discord');
 
-    // Configure Switch & Switch 2 Discord Client IDs and clear them cleanly
-    expect(fullScope.getByTestId('discord-client-id-notice')).toBeInTheDocument();
-    const sw1Input = fullScope.getByLabelText(/Nintendo Switch Discord Client ID/i);
-    await user.type(sw1Input, '987654321098765432');
-    await user.click(fullScope.getByRole('button', { name: /Save Switch ID/i }));
-    expect(api.setDiscordSwitchClientId).toHaveBeenCalledWith('987654321098765432');
-    expect(fullScope.getByText(/Using Nintendo Switch Discord Client ID: 987654321098765432/i)).toBeInTheDocument();
+    // Configure single Custom Discord Client ID (optional) and revert cleanly to built-in nxrpc default
+    const notice = fullScope.getByTestId('discord-client-id-notice');
+    expect(notice).toHaveTextContent(/Showing as nxrpc on Discord by default/i);
+    expect(notice).toHaveTextContent(/Nintendo Switch 2/i);
+    const rawPayloadBtn = fullScope.getByRole('button', { name: /Raw RPC Payload/i });
+    expect(notice.compareDocumentPosition(rawPayloadBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    expect(fullScope.queryByLabelText(/Nintendo Switch 2 Discord Client ID/i)).not.toBeInTheDocument();
+    const discordInput = fullScope.getByLabelText(/Custom Discord Client ID/i);
+    await user.type(discordInput, '987654321098765432');
+    await user.click(fullScope.getByRole('button', { name: /Save Discord ID/i }));
+    expect(api.setDiscordClientId).toHaveBeenCalledWith('987654321098765432');
+    expect(fullScope.getByText(/Using custom Discord Client ID: 987654321098765432/i)).toBeInTheDocument();
     expect(fullScope.queryByTestId('discord-client-id-notice')).not.toBeInTheDocument();
 
-    const clearBtns = fullScope.getAllByRole('button', { name: /^Clear$/i });
-    await user.click(clearBtns.at(-1)!);
-    expect(api.setDiscordSwitchClientId).toHaveBeenCalledWith(null);
+    await user.click(fullScope.getByRole('button', { name: /Use Default \(nxrpc\)/i }));
+    expect(api.setDiscordClientId).toHaveBeenCalledWith(null);
+    expect(fullScope.getByTestId('discord-client-id-notice')).toBeInTheDocument();
   });
 
-  it('renders and saves all macOS Full Window Settings (Show in Dock, Launch at Login, Grace Period, Custom f-Provider URL, Switch & Switch 2 Discord Client IDs) without exposing system toggles in Popover', async () => {
+  it('renders and saves all macOS Full Window Settings (Show in Dock, Launch at Login, Grace Period, Custom f-Provider URL, single Custom Discord Client ID) without exposing system toggles in Popover', async () => {
     const user = userEvent.setup();
     const { api } = installNxrpcBridge(
       makeAppShellState('live', {
         fProviderCustomUrl: null,
         gracePeriodSec: 180,
-        discordSwitchClientId: null,
-        discordSwitch2ClientId: null,
+        discordClientId: null,
       }),
     );
 
@@ -360,15 +364,16 @@ describe('Full Window shell via window.nxrpc seam', () => {
     await user.click(fullScope.getByRole('button', { name: /Save Grace Period/i }));
     expect(api.setGracePeriodSec).toHaveBeenCalledWith(240);
 
-    const sw1Input = fullScope.getByLabelText(/Nintendo Switch Discord Client ID/i);
-    await user.type(sw1Input, '123456789012345678');
-    await user.click(fullScope.getByRole('button', { name: /Save Switch ID/i }));
-    expect(api.setDiscordSwitchClientId).toHaveBeenCalledWith('123456789012345678');
+    const discordInput = fullScope.getByLabelText(/Custom Discord Client ID/i);
+    // Default Live Discord Preview shows nxrpc until a Custom Discord Client ID is saved
+    expect(fullScope.getByText('nxrpc', { selector: '.discord-game' })).toBeInTheDocument();
+    expect(popoverScope.getByText('nxrpc', { selector: '.discord-game' })).toBeInTheDocument();
 
-    const sw2Input = fullScope.getByLabelText(/Nintendo Switch 2 Discord Client ID/i);
-    await user.type(sw2Input, '234567890123456789');
-    await user.click(fullScope.getByRole('button', { name: /Save Switch 2 ID/i }));
-    expect(api.setDiscordSwitch2ClientId).toHaveBeenCalledWith('234567890123456789');
+    await user.type(discordInput, '123456789012345678');
+    await user.click(fullScope.getByRole('button', { name: /Save Discord ID/i }));
+    expect(api.setDiscordClientId).toHaveBeenCalledWith('123456789012345678');
+    expect(fullScope.getByText('Nintendo Switch 2', { selector: '.discord-game' })).toBeInTheDocument();
+    expect(popoverScope.getByText('Nintendo Switch 2', { selector: '.discord-game' })).toBeInTheDocument();
 
     const githubLink = fullScope.getByRole('link', { name: /GitHub/i });
     expect(githubLink).toHaveAttribute('href', 'https://github.com/JamesDelfini/nxrpc');

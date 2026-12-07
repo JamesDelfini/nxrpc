@@ -12,8 +12,7 @@ export const IPC_CHANNELS = {
   SET_F_PROVIDER_URL: 'nxrpc:set-f-provider-url',
   SET_NXAPI_AUTH_CLIENT_ID: 'nxrpc:set-nxapi-auth-client-id',
   SET_ZNCA_CONSENT: 'nxrpc:set-znca-consent',
-  SET_DISCORD_SWITCH_CLIENT_ID: 'nxrpc:set-discord-switch-client-id',
-  SET_DISCORD_SWITCH2_CLIENT_ID: 'nxrpc:set-discord-switch2-client-id',
+  SET_DISCORD_CLIENT_ID: 'nxrpc:set-discord-client-id',
   SET_GRACE_PERIOD: 'nxrpc:set-grace-period',
   REFRESH_FRIEND_LIST: 'nxrpc:refresh-friend-list',
   SELECT_TARGET_PROFILE: 'nxrpc:select-target-profile',
@@ -35,8 +34,7 @@ export interface NxrpcApi {
   setFProviderUrl: (url: string | null) => Promise<AppShellState>;
   setNxapiAuthClientId: (clientId: string | null) => Promise<AppShellState>;
   setZncaConsentAccepted: (accepted: boolean) => Promise<AppShellState>;
-  setDiscordSwitchClientId: (clientId: string | null) => Promise<AppShellState>;
-  setDiscordSwitch2ClientId: (clientId: string | null) => Promise<AppShellState>;
+  setDiscordClientId: (clientId: string | null) => Promise<AppShellState>;
   setGracePeriodSec: (seconds: number) => Promise<AppShellState>;
   refreshFriendList: () => Promise<AppShellState>;
   selectTargetProfile: (nsaId: string | null) => Promise<AppShellState>;

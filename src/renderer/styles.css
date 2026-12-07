@@ -581,6 +581,18 @@ body,
   color: #ffe29e;
 }
 
+.fw-alert.info {
+  background: rgba(59, 109, 246, 0.12);
+  border: 1px solid rgba(59, 109, 246, 0.34);
+  color: #d6e3ff;
+  display: block;
+}
+
+.fw-discord-tip {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
 .fw-polling-alert {
   margin-top: 10px;
   margin-bottom: 0;

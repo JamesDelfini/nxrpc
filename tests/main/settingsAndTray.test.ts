@@ -475,7 +475,7 @@ describe('Ticket 02: Windows tray icon, taskbar-aware popover, double-click & li
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, {
       targetNsaId: 'nsa-target',
-      discordSwitchClientId: '111111111111111111',
+      discordClientId: '111111111111111111',
     });
 
     const runtime = (await createAppRuntime(harness.host, {
@@ -764,7 +764,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     tempDirs.push(h.dataDir);
     seedAuthenticatedVault(h.dataDir, {
       targetNsaId: 'nsa-target',
-      discordSwitchClientId: '111111111111111111',
+      discordClientId: '111111111111111111',
     });
 
     const rt = (await createAppRuntime(h.host, {
@@ -864,8 +864,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     await h1.invoke(IPC_CHANNELS.UPDATE_SETTINGS, { showInDock: true, launchAtLogin: true });
     await h1.invoke(IPC_CHANNELS.SET_GRACE_PERIOD, 240);
     await h1.invoke(IPC_CHANNELS.SET_F_PROVIDER_URL, 'https://custom-znca.example/api/znca/f');
-    await h1.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, '555666777888999000');
-    await h1.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, '666777888999000111');
+    await h1.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, '555666777888999000');
     rt1.quit();
 
     const h2 = createRuntimeTestHarness({
@@ -886,8 +885,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     expect(restored.settings.launchAtLogin).toBe(true);
     expect(restored.gracePeriodSec).toBe(240);
     expect(restored.fProviderCustomUrl).toBe('https://custom-znca.example/api/znca/f');
-    expect(restored.discordSwitchClientId).toBe('555666777888999000');
-    expect(restored.discordSwitch2ClientId).toBe('666777888999000111');
+    expect(restored.discordClientId).toBe('555666777888999000');
     expect(h2.dockCalls).toEqual([true]);
     expect(h2.loginItemCalls).toEqual([true]);
   });

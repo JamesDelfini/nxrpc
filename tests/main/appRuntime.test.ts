@@ -162,7 +162,7 @@ describe('createAppRuntime', () => {
     createdTempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, {
       targetNsaId: 'nsa-target',
-      discordSwitchClientId: '111111111111111111',
+      discordClientId: '111111111111111111',
     });
 
     const runtime = (await createAppRuntime(harness.host, {
@@ -345,7 +345,7 @@ describe('createAppRuntime', () => {
     createdTempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, {
       targetNsaId: 'nsa-target',
-      discordSwitchClientId: '111111111111111111',
+      discordClientId: '111111111111111111',
     });
 
     await createAppRuntime(harness.host, {

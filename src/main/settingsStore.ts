@@ -13,8 +13,7 @@ export interface PersistedAppConfig {
   zncaConsentAccepted?: boolean;
   targetNsaId: string | null;
   gracePeriodSec: number;
-  discordSwitchClientId?: string | null;
-  discordSwitch2ClientId?: string | null;
+  discordClientId?: string | null;
   showInDock?: boolean;
   launchAtLogin?: boolean;
   showSysDescription?: boolean;
@@ -79,19 +78,19 @@ export class SettingsStore {
     try {
       const raw = await fs.readFile(this.filePath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedAppConfig> & {
-        discordClientId?: unknown;
+        discordSwitchClientId?: unknown;
+        discordSwitch2ClientId?: unknown;
       };
-      const legacyDiscordClientId = normalizeDiscordClientId(parsed?.discordClientId);
-      const parsedSwitchId = normalizeDiscordClientId(parsed?.discordSwitchClientId);
-      const parsedSwitch2Id = normalizeDiscordClientId(parsed?.discordSwitch2ClientId);
+      const parsedClientId = normalizeDiscordClientId(parsed?.discordClientId);
+      const legacySwitchId = normalizeDiscordClientId(parsed?.discordSwitchClientId);
+      const legacySwitch2Id = normalizeDiscordClientId(parsed?.discordSwitch2ClientId);
       return {
         fProviderCustomUrl: safeNormalizeCustomFProviderUrl(parsed?.fProviderCustomUrl ?? null),
         nxapiAuthClientId: normalizeNxapiAuthClientId(parsed?.nxapiAuthClientId),
         zncaConsentAccepted: asBooleanOrDefault(parsed?.zncaConsentAccepted, false),
         targetNsaId: asNonEmptyStringOrNull(parsed?.targetNsaId),
         gracePeriodSec: normalizeGracePeriodSec(parsed?.gracePeriodSec),
-        discordSwitchClientId: parsedSwitchId ?? (!parsedSwitch2Id ? legacyDiscordClientId : null),
-        discordSwitch2ClientId: parsedSwitch2Id,
+        discordClientId: parsedClientId ?? legacySwitchId ?? legacySwitch2Id,
         showInDock: asBooleanOrDefault(parsed?.showInDock, false),
         launchAtLogin: asBooleanOrDefault(parsed?.launchAtLogin, false),
         showSysDescription: asBooleanOrDefault(parsed?.showSysDescription, true),
@@ -104,8 +103,7 @@ export class SettingsStore {
         zncaConsentAccepted: false,
         targetNsaId: null,
         gracePeriodSec: DEFAULT_GRACE_PERIOD_SEC,
-        discordSwitchClientId: null,
-        discordSwitch2ClientId: null,
+        discordClientId: null,
         showInDock: false,
         launchAtLogin: false,
         showSysDescription: true,
@@ -130,13 +128,9 @@ export class SettingsStore {
     if (gracePeriodSec !== DEFAULT_GRACE_PERIOD_SEC) {
       serialized.gracePeriodSec = gracePeriodSec;
     }
-    const discordSwitchClientId = normalizeDiscordClientId(config.discordSwitchClientId);
-    if (discordSwitchClientId !== null) {
-      serialized.discordSwitchClientId = discordSwitchClientId;
-    }
-    const discordSwitch2ClientId = normalizeDiscordClientId(config.discordSwitch2ClientId);
-    if (discordSwitch2ClientId !== null) {
-      serialized.discordSwitch2ClientId = discordSwitch2ClientId;
+    const discordClientId = normalizeDiscordClientId(config.discordClientId);
+    if (discordClientId !== null) {
+      serialized.discordClientId = discordClientId;
     }
     if (config.showInDock === true) {
       serialized.showInDock = true;
@@ -175,14 +169,10 @@ export class SettingsStore {
           patch.gracePeriodSec !== undefined
             ? normalizeGracePeriodSec(patch.gracePeriodSec)
             : current.gracePeriodSec,
-        discordSwitchClientId:
-          patch.discordSwitchClientId !== undefined
-            ? normalizeDiscordClientId(patch.discordSwitchClientId)
-            : (current.discordSwitchClientId ?? null),
-        discordSwitch2ClientId:
-          patch.discordSwitch2ClientId !== undefined
-            ? normalizeDiscordClientId(patch.discordSwitch2ClientId)
-            : (current.discordSwitch2ClientId ?? null),
+        discordClientId:
+          patch.discordClientId !== undefined
+            ? normalizeDiscordClientId(patch.discordClientId)
+            : (current.discordClientId ?? null),
         showInDock:
           patch.showInDock !== undefined ? Boolean(patch.showInDock) : Boolean(current.showInDock),
         launchAtLogin:

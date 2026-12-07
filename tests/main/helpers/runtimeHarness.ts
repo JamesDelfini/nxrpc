@@ -611,6 +611,7 @@ export function seedAuthenticatedVault(
   options: {
     targetNsaId?: string | null;
     coralTokenExpiresAtMs?: number | null;
+    discordClientId?: string | null;
     discordSwitchClientId?: string | null;
     discordSwitch2ClientId?: string | null;
   } = {},
@@ -634,6 +635,7 @@ export function seedAuthenticatedVault(
         nxapiAuthClientId: 'test-nxapi-client',
         zncaConsentAccepted: true,
         targetNsaId: options.targetNsaId ?? null,
+        ...(options.discordClientId ? { discordClientId: options.discordClientId } : {}),
         ...(options.discordSwitchClientId ? { discordSwitchClientId: options.discordSwitchClientId } : {}),
         ...(options.discordSwitch2ClientId ? { discordSwitch2ClientId: options.discordSwitch2ClientId } : {}),
       },

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
+import { DEFAULT_DISCORD_CLIENT_ID } from '../../src/shared/constants';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
 import { createRuntimeTestHarness, encodeCoralTestBinary, handleZncaV4TestRequest, seedAuthenticatedVault } from './helpers/runtimeHarness';
 
@@ -74,7 +75,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, {
       targetNsaId: 'nsa-target',
-      discordSwitchClientId: '111111111111111111',
+      discordClientId: '111111111111111111',
     });
 
     const runtime = (await createAppRuntime(harness.host, {
@@ -258,7 +259,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, {
       targetNsaId: 'nsa-target',
-      discordSwitchClientId: '111111111111111111',
+      discordClientId: '111111111111111111',
     });
 
     const runtime = (await createAppRuntime(harness.host, {
@@ -411,7 +412,7 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     tempDirs.push(harness.dataDir);
     seedAuthenticatedVault(harness.dataDir, {
       targetNsaId: 'nsa-target',
-      discordSwitchClientId: '111111111111111111',
+      discordClientId: '111111111111111111',
     });
 
     const runtime = (await createAppRuntime(harness.host, {
@@ -562,17 +563,24 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       discordTransport: harness.discordTransport,
     }))!;
 
-    // 1. Neither hardware Discord Client ID configured -> does not attempt connection
-    expect(runtime1.getState().discordSwitchClientId).toBeNull();
-    expect(runtime1.getState().discordSwitch2ClientId).toBeNull();
-    expect(harness.connectCalls).toEqual([]);
-    expect(harness.getConnectedClientId()).toBeNull();
+    // 1. Fresh boot with no custom ID -> immediately connects using built-in default nxrpc Client ID
+    expect(runtime1.getState().discordClientId).toBeNull();
+    expect(harness.connectCalls).toEqual([DEFAULT_DISCORD_CLIENT_ID]);
+    expect(harness.getConnectedClientId()).toBe(DEFAULT_DISCORD_CLIENT_ID);
+    expect(runtime1.getState().preview.mode).toBe('live');
+    expect(harness.discordEvents.at(-1)).toEqual({
+      type: 'set',
+      activity: expect.objectContaining({
+        details: 'Mario Kart World',
+        startTimestampSec: Math.floor(t0 / 1000),
+      }),
+    });
 
-    // 2. Configure Switch 1 ID -> connects and cross-falls back for Switch 2 play session
+    // 2. Configure a Custom Discord Client ID -> reconnects immediately and republishes preserving startedAt
     await vi.advanceTimersByTimeAsync(20_000);
-    const withSw1 = await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, ' 111111111111111111 ');
-    expect(withSw1.discordSwitchClientId).toBe('111111111111111111');
-    expect(harness.connectCalls).toEqual(['111111111111111111']);
+    const withCustom = await harness.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, ' 111111111111111111 ');
+    expect(withCustom.discordClientId).toBe('111111111111111111');
+    expect(harness.connectCalls.at(-1)).toBe('111111111111111111');
     expect(harness.getConnectedClientId()).toBe('111111111111111111');
     expect(harness.discordEvents.at(-1)).toEqual({
       type: 'set',
@@ -582,20 +590,8 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
       }),
     });
 
-    // 3. Configure Switch 2 ID -> switches IPC connection to Switch 2 app immediately preserving startedAt
-    const withSw2 = await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, '222222222222222222');
-    expect(withSw2.discordSwitch2ClientId).toBe('222222222222222222');
-    expect(harness.connectCalls.at(-1)).toBe('222222222222222222');
-    expect(harness.getConnectedClientId()).toBe('222222222222222222');
-
-    // 4. Target Profile switches to Nintendo Switch (platform 1) -> auto-switches IPC to Switch 1 ID
+    // 3. Restart restores custom discordClientId from settings.json and preserves startedAt
     currentPlatform = 1;
-    await harness.invoke(IPC_CHANNELS.POLL_NOW);
-    expect(harness.connectCalls.at(-1)).toBe('111111111111111111');
-    expect(harness.getConnectedClientId()).toBe('111111111111111111');
-
-    // 5. Restart restores both IDs from settings.json and uses Switch 2 ID when playing on Switch 2
-    currentPlatform = 2;
     runtime1.quit();
     const runtime2 = (await createAppRuntime(harness.host, {
       preloadPath: '/app/preload.cjs',
@@ -605,17 +601,70 @@ describe('Ticket 05: Discord IPC publishing, reconnect loop & Preview mirror (Ma
     }))!;
     activeRuntimes.push(runtime2);
 
-    expect(runtime2.getState().discordSwitchClientId).toBe('111111111111111111');
-    expect(runtime2.getState().discordSwitch2ClientId).toBe('222222222222222222');
-    expect(harness.getConnectedClientId()).toBe('222222222222222222');
+    expect(runtime2.getState().discordClientId).toBe('111111111111111111');
+    expect(harness.getConnectedClientId()).toBe('111111111111111111');
     expect(runtime2.getState().preview.startedAtEpochMs).toBe(t0);
 
-    // 6. Clearing both disconnects cleanly without reconnecting
-    await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, null);
-    expect(harness.getConnectedClientId()).toBe('111111111111111111');
-    const clearedAll = await harness.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, null);
-    expect(clearedAll.discordSwitchClientId).toBeNull();
-    expect(clearedAll.discordSwitch2ClientId).toBeNull();
-    expect(harness.getConnectedClientId()).toBeNull();
+    // 4. Clearing custom ID removes discordClientId from settings.json and smoothly falls back to default nxrpc ID
+    const cleared = await harness.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, null);
+    expect(cleared.discordClientId).toBeNull();
+    expect(harness.getConnectedClientId()).toBe(DEFAULT_DISCORD_CLIENT_ID);
+    expect(cleared.preview.mode).toBe('live');
+
+    const persistedAfterClear = JSON.parse(
+      fs.readFileSync(path.join(harness.dataDir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(persistedAfterClear.discordClientId).toBeUndefined();
+    expect(persistedAfterClear.discordSwitchClientId).toBeUndefined();
+    expect(persistedAfterClear.discordSwitch2ClientId).toBeUndefined();
+  });
+
+  it('migrates legacy discordSwitchClientId / discordSwitch2ClientId into discordClientId on load and cleans legacy keys on save', async () => {
+    const harness1 = createRuntimeTestHarness({
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
+    tempDirs.push(harness1.dataDir);
+    seedAuthenticatedVault(harness1.dataDir, {
+      discordSwitchClientId: '333333333333333333',
+      discordSwitch2ClientId: '444444444444444444',
+    });
+
+    const rt1 = (await createAppRuntime(harness1.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness1.dataDir,
+      discordTransport: harness1.discordTransport,
+    }))!;
+    activeRuntimes.push(rt1);
+
+    expect(rt1.getState().discordClientId).toBe('333333333333333333');
+    expect(harness1.getConnectedClientId()).toBe('333333333333333333');
+
+    await harness1.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, '555555555555555555');
+    const saved = JSON.parse(
+      fs.readFileSync(path.join(harness1.dataDir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(saved.discordClientId).toBe('555555555555555555');
+    expect(saved.discordSwitchClientId).toBeUndefined();
+    expect(saved.discordSwitch2ClientId).toBeUndefined();
+
+    // Also migrates legacy discordSwitch2ClientId alone when discordSwitchClientId is absent
+    const harness2 = createRuntimeTestHarness({
+      supportsDiscordConnect: true,
+      discordOnline: true,
+    });
+    tempDirs.push(harness2.dataDir);
+    seedAuthenticatedVault(harness2.dataDir, {
+      discordSwitch2ClientId: '444444444444444444',
+    });
+
+    const rt2 = (await createAppRuntime(harness2.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness2.dataDir,
+      discordTransport: harness2.discordTransport,
+    }))!;
+    activeRuntimes.push(rt2);
+    expect(rt2.getState().discordClientId).toBe('444444444444444444');
+    expect(harness2.getConnectedClientId()).toBe('444444444444444444');
   });
 });

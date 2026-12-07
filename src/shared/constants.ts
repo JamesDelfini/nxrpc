@@ -1,3 +1,6 @@
+/** Public Discord Application Client ID for the built-in default "nxrpc" Rich Presence identity. */
+export const DEFAULT_DISCORD_CLIENT_ID = '1576684866018222313';
+
 /** Public repository URL for nxrpc (used in User-Agent and GitHub links/buttons). */
 export const NXRPC_REPO_URL = 'https://github.com/JamesDelfini/nxrpc';
 

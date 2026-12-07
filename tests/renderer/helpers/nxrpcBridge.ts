@@ -170,8 +170,7 @@ export function makeAppShellState(
     fProviderCustomUrl: null,
     nxapiAuthClientId: null,
     zncaConsentAccepted: false,
-    discordSwitchClientId: null,
-    discordSwitch2ClientId: null,
+    discordClientId: null,
     popoverVisible: false,
     fullWindowVisible: true,
     ...overrides,
@@ -189,8 +188,7 @@ export interface NxrpcBridgeHandlers {
   setFProviderUrl?: (current: AppShellState, url: string | null) => AppShellState;
   setNxapiAuthClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
   setZncaConsentAccepted?: (current: AppShellState, accepted: boolean) => AppShellState;
-  setDiscordSwitchClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
-  setDiscordSwitch2ClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
+  setDiscordClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
   setGracePeriodSec?: (current: AppShellState, seconds: number) => AppShellState;
   refreshFriendList?: (current: AppShellState) => AppShellState;
   selectTargetProfile?: (current: AppShellState, nsaId: string | null) => AppShellState;
@@ -271,19 +269,11 @@ export function installNxrpcBridge(
       );
       return state;
     }),
-    setDiscordSwitchClientId: vi.fn(async (clientId) => {
+    setDiscordClientId: vi.fn(async (clientId) => {
       publish(
-        handlers.setDiscordSwitchClientId
-          ? handlers.setDiscordSwitchClientId(state, clientId)
-          : { ...state, discordSwitchClientId: clientId },
-      );
-      return state;
-    }),
-    setDiscordSwitch2ClientId: vi.fn(async (clientId) => {
-      publish(
-        handlers.setDiscordSwitch2ClientId
-          ? handlers.setDiscordSwitch2ClientId(state, clientId)
-          : { ...state, discordSwitch2ClientId: clientId },
+        handlers.setDiscordClientId
+          ? handlers.setDiscordClientId(state, clientId)
+          : { ...state, discordClientId: clientId },
       );
       return state;
     }),

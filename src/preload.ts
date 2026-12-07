@@ -22,10 +22,8 @@ const nxrpcApi: NxrpcApi = {
     ipcRenderer.invoke(IPC_CHANNELS.SET_NXAPI_AUTH_CLIENT_ID, clientId) as Promise<AppShellState>,
   setZncaConsentAccepted: (accepted: boolean) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_ZNCA_CONSENT, accepted) as Promise<AppShellState>,
-  setDiscordSwitchClientId: (clientId: string | null) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, clientId) as Promise<AppShellState>,
-  setDiscordSwitch2ClientId: (clientId: string | null) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, clientId) as Promise<AppShellState>,
+  setDiscordClientId: (clientId: string | null) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, clientId) as Promise<AppShellState>,
   setGracePeriodSec: (seconds: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_GRACE_PERIOD, seconds) as Promise<AppShellState>,
   refreshFriendList: () =>

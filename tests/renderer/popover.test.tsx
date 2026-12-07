@@ -48,7 +48,7 @@ describe('Variant B Popover via window.nxrpc seam', () => {
 
     expect(screen.getByText('Mario Kart World')).toBeInTheDocument();
     expect(screen.getByText('Live on Discord')).toBeInTheDocument();
-    expect(screen.getByText('Nintendo Switch 2')).toBeInTheDocument();
+    expect(screen.getByText('nxrpc', { selector: '.discord-game' })).toBeInTheDocument();
     expect(screen.getByText('Online Knockout Tour · 24 Players')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Get nxrpc' })).toHaveAttribute(
       'href',
@@ -94,7 +94,7 @@ describe('Variant B Popover via window.nxrpc seam', () => {
 
     await user.click(screen.getByRole('switch', { name: 'Show sysDescription' }));
     expect(api.updateSettings).toHaveBeenCalledWith({ showSysDescription: false });
-    expect(screen.getByText('Nintendo Switch 2')).toBeInTheDocument();
+    expect(screen.getByText('nxrpc', { selector: '.discord-game' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('switch', { name: 'Show GitHub Button' }));
     expect(api.updateSettings).toHaveBeenCalledWith({ showGithubButton: false });

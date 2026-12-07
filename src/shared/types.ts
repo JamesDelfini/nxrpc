@@ -133,8 +133,7 @@ export interface AppShellState {
   fProviderCustomUrl: string | null;
   nxapiAuthClientId: string | null;
   zncaConsentAccepted: boolean;
-  discordSwitchClientId: string | null;
-  discordSwitch2ClientId: string | null;
+  discordClientId: string | null;
   popoverVisible: boolean;
   fullWindowVisible: boolean;
 }

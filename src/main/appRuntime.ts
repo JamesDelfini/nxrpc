@@ -277,16 +277,12 @@ export async function createAppRuntime(
   });
 
   await authController.init();
-  await discordController.init({
-    switchClientId: persistedConfig.discordSwitchClientId ?? null,
-    switch2ClientId: persistedConfig.discordSwitch2ClientId ?? null,
-  });
+  await discordController.init(persistedConfig.discordClientId ?? null);
   await pollingController.init(persistedConfig);
 
   getState = (): AppShellState => {
     const authSnapshot = authController.getSnapshot();
     const pollingSnapshot = pollingController.getSnapshot();
-    const discordIds = discordController.getClientIds();
     return {
       platform: host.platform,
       preview: toPresencePreviewState(pollingSnapshot.previewBase, settings),
@@ -299,8 +295,7 @@ export async function createAppRuntime(
       fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
       nxapiAuthClientId: authSnapshot.nxapiAuthClientId,
       zncaConsentAccepted: authSnapshot.zncaConsentAccepted,
-      discordSwitchClientId: discordIds.switchClientId,
-      discordSwitch2ClientId: discordIds.switch2ClientId,
+      discordClientId: discordController.getClientId(),
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
     };
@@ -492,12 +487,8 @@ export async function createAppRuntime(
     await authController.setZncaConsentAccepted(Boolean(accepted));
     return getState();
   });
-  host.handleIpc(IPC_CHANNELS.SET_DISCORD_SWITCH_CLIENT_ID, async (_event, clientId) => {
-    await discordController.setSwitchClientId(typeof clientId === 'string' ? clientId : null);
-    return getState();
-  });
-  host.handleIpc(IPC_CHANNELS.SET_DISCORD_SWITCH2_CLIENT_ID, async (_event, clientId) => {
-    await discordController.setSwitch2ClientId(typeof clientId === 'string' ? clientId : null);
+  host.handleIpc(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, async (_event, clientId) => {
+    await discordController.setClientId(typeof clientId === 'string' ? clientId : null);
     return getState();
   });
   host.handleIpc(IPC_CHANNELS.SET_GRACE_PERIOD, async (_event, seconds) => {

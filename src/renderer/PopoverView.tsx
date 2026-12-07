@@ -113,7 +113,12 @@ export function PopoverView({
         </div>
       ) : null}
 
-      <DiscordActivityCard preview={preview} settings={settings} nowMs={nowMs} />
+      <DiscordActivityCard
+        preview={preview}
+        settings={settings}
+        nowMs={nowMs}
+        hasCustomDiscordClientId={Boolean(shellState.discordClientId)}
+      />
 
       {authBannerText ? (
         <button type="button" className="vB-auth-banner" onClick={onOpenFullWindow}>
