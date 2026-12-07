@@ -83,7 +83,12 @@ export function App({ view }: AppProps) {
       onSubmitOAuthRedirectUrl={(url) => void window.nxrpc.submitOAuthRedirectUrl(url).then(applyResolvedState)}
       onRetryAuthSession={() => void window.nxrpc.retryAuthSession().then(applyResolvedState)}
       onSignOut={() => void window.nxrpc.signOut().then(applyResolvedState)}
-      onSetFProviderUrl={(url) => void window.nxrpc.setFProviderUrl(url).then(applyResolvedState)}
+      onSetFProviderUrl={(url) =>
+        window.nxrpc.setFProviderUrl(url).then((nextState) => {
+          applyResolvedState(nextState);
+          return nextState;
+        })
+      }
       onSetNxapiAuthClientId={(clientId) =>
         void window.nxrpc.setNxapiAuthClientId(clientId).then(applyResolvedState)
       }

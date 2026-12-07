@@ -1294,4 +1294,51 @@ describe('Coral v4, nxapi-auth, and pre-sign-in consent regressions', () => {
     expect(calledUrls).toContain('https://api-lp1.znc.srv.nintendo.net/v4/Account/Login');
     expect(calledUrls).not.toContain('https://nxapi-znca-api.fancy.org.uk/api/znca/f');
   });
+
+  it('surfaces NXAPI_AUTH_CLIENT_ID env fallback in getState().nxapiAuthClientId without persisting it to settings.json', async () => {
+    const previousEnv = process.env.NXAPI_AUTH_CLIENT_ID;
+    try {
+      process.env.NXAPI_AUTH_CLIENT_ID = '  env-fallback-client-id  ';
+
+      const harness = createRuntimeTestHarness();
+      tempDirsToClean.push(harness.dataDir);
+      const runtime = await createAppRuntime(harness.host, {
+        preloadPath: '/app/preload.cjs',
+        vaultDir: harness.dataDir,
+        fetch: harness.fetchImpl,
+        discordTransport: harness.discordTransport,
+      });
+
+      expect(runtime!.getState().nxapiAuthClientId).toBe('env-fallback-client-id');
+
+      // Persisting another setting must NOT write the env fallback into settings.json
+      const afterConsent = await harness.invoke(IPC_CHANNELS.SET_ZNCA_CONSENT, true);
+      expect(afterConsent.zncaConsentAccepted).toBe(true);
+      expect(afterConsent.nxapiAuthClientId).toBe('env-fallback-client-id');
+
+      const settingsPath = path.join(harness.dataDir, 'settings.json');
+      const settingsDisk = fs.readFileSync(settingsPath, 'utf8');
+      expect(settingsDisk).not.toContain('env-fallback-client-id');
+      expect(settingsDisk).not.toContain('nxapiAuthClientId');
+
+      // Explicit user value overrides env var and persists; clearing reverts to env fallback without persisting it
+      const overridden = await harness.invoke(
+        IPC_CHANNELS.SET_NXAPI_AUTH_CLIENT_ID,
+        'explicit-user-client-id',
+      );
+      expect(overridden.nxapiAuthClientId).toBe('explicit-user-client-id');
+      expect(fs.readFileSync(settingsPath, 'utf8')).toContain('explicit-user-client-id');
+
+      const cleared = await harness.invoke(IPC_CHANNELS.SET_NXAPI_AUTH_CLIENT_ID, null);
+      expect(cleared.nxapiAuthClientId).toBe('env-fallback-client-id');
+      expect(fs.readFileSync(settingsPath, 'utf8')).not.toContain('env-fallback-client-id');
+      expect(fs.readFileSync(settingsPath, 'utf8')).not.toContain('nxapiAuthClientId');
+    } finally {
+      if (previousEnv === undefined) {
+        delete process.env.NXAPI_AUTH_CLIENT_ID;
+      } else {
+        process.env.NXAPI_AUTH_CLIENT_ID = previousEnv;
+      }
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { NXRPC_REPO_URL } from '../shared/constants';
 import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
@@ -14,6 +14,35 @@ import { ActivityToggleList } from './components/ToggleSwitch';
 import { WatcherOnboardingPanel } from './components/WatcherOnboardingPanel';
 import { getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
 
+interface SettingsGuideDisclosureProps {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}
+
+function SettingsGuideDisclosure({
+  label,
+  open,
+  onToggle,
+  children,
+}: SettingsGuideDisclosureProps) {
+  return (
+    <div className="settings-disclosure">
+      <button
+        type="button"
+        className="settings-disclosure-btn"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <span>{label}</span>
+        <span>{open ? '▾' : '▸'}</span>
+      </button>
+      {open ? <div className="settings-disclosure-body">{children}</div> : null}
+    </div>
+  );
+}
+
 interface FullWindowViewProps {
   shellState: AppShellState;
   nowMs: number;
@@ -23,7 +52,7 @@ interface FullWindowViewProps {
   onSubmitOAuthRedirectUrl: (url: string) => void;
   onRetryAuthSession: () => void;
   onSignOut: () => void;
-  onSetFProviderUrl: (url: string | null) => void;
+  onSetFProviderUrl: (url: string | null) => Promise<AppShellState>;
   onSetNxapiAuthClientId: (clientId: string | null) => void;
   onSetZncaConsentAccepted: (accepted: boolean) => void;
   onSetDiscordClientId: (clientId: string | null) => void | Promise<void>;
@@ -244,22 +273,13 @@ export function FullWindowView({
               defaultHint="Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here."
               onSave={onSetNxapiAuthClientId}
             />
-            <div className="settings-disclosure">
-              <button
-                type="button"
-                className="settings-disclosure-btn"
-                aria-expanded={nxapiGuideOpen}
-                onClick={() => setNxapiGuideOpen((prev) => !prev)}
-              >
-                <span>How to get an nxapi-auth Public Client ID</span>
-                <span>{nxapiGuideOpen ? '▾' : '▸'}</span>
-              </button>
-              {nxapiGuideOpen ? (
-                <div className="settings-disclosure-body">
-                  <NxapiAuthGuideBox />
-                </div>
-              ) : null}
-            </div>
+            <SettingsGuideDisclosure
+              label="How to get an nxapi-auth Public Client ID"
+              open={nxapiGuideOpen}
+              onToggle={() => setNxapiGuideOpen((prev) => !prev)}
+            >
+              <NxapiAuthGuideBox />
+            </SettingsGuideDisclosure>
             <OptionalSettingForm
               inputId="custom-f-provider-url"
               label="Custom f-Provider URL (optional self-hosted nxapi-znca-api)"
@@ -291,22 +311,13 @@ export function FullWindowView({
                 defaultHint="Default: built-in nxrpc Discord app. To show a custom name like 'Nintendo Switch' or 'Nintendo Switch 2' instead of nxrpc, create an app at discord.com/developers/applications and paste its Application ID here."
                 onSave={onSetDiscordClientId}
               />
-              <div className="settings-disclosure">
-                <button
-                  type="button"
-                  className="settings-disclosure-btn"
-                  aria-expanded={discordGuideOpen}
-                  onClick={() => setDiscordGuideOpen((prev) => !prev)}
-                >
-                  <span>How to get a Custom Discord Application ID</span>
-                  <span>{discordGuideOpen ? '▾' : '▸'}</span>
-                </button>
-                {discordGuideOpen ? (
-                  <div className="settings-disclosure-body">
-                    <DiscordAppGuideBox />
-                  </div>
-                ) : null}
-              </div>
+              <SettingsGuideDisclosure
+                label="How to get a Custom Discord Application ID"
+                open={discordGuideOpen}
+                onToggle={() => setDiscordGuideOpen((prev) => !prev)}
+              >
+                <DiscordAppGuideBox />
+              </SettingsGuideDisclosure>
             </div>
             {auth.errorMessage ? (
               <div className="fw-alert error" role="alert">

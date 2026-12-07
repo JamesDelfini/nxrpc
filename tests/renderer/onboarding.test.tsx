@@ -112,6 +112,8 @@ describe('Two-Column Guided Onboarding Wizard & Auth Session via window.nxrpc se
       expect(screen.getByTestId('onboarding-progress')).toHaveTextContent(
         '0 of 2 required steps complete',
       );
+      expect(screen.getByText(/Primary Nintendo Account untouched:/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Main account untouched:/i)).not.toBeInTheDocument();
       expect(screen.getByText(new RegExp(expectedVault))).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /How auth & privacy work ↗/i })).toHaveAttribute(
         'href',
@@ -163,8 +165,17 @@ describe('Two-Column Guided Onboarding Wizard & Auth Session via window.nxrpc se
       expect(api.setZncaConsentAccepted).toHaveBeenCalledWith(true);
       expect(saveBtn).toBeDisabled();
 
-      await user.type(screen.getByLabelText(/nxapi-auth Public Client ID/i), '  my-public-client-123  ');
+      // Internal whitespace in Client ID keeps Save & Continue disabled with inline hint
+      const clientIdInput = screen.getByLabelText(/nxapi-auth Public Client ID/i);
+      await user.type(clientIdInput, 'my invalid client id');
+      expect(saveBtn).toBeDisabled();
+      expect(screen.getByText('Client ID cannot contain spaces.')).toBeInTheDocument();
+      expect(api.setNxapiAuthClientId).not.toHaveBeenCalled();
+
+      await user.clear(clientIdInput);
+      await user.type(clientIdInput, '  my-public-client-123  ');
       expect(saveBtn).toBeEnabled();
+      expect(screen.queryByText('Client ID cannot contain spaces.')).not.toBeInTheDocument();
 
       await user.click(saveBtn);
       expect(api.setNxapiAuthClientId).toHaveBeenCalledWith('my-public-client-123');
@@ -194,7 +205,6 @@ describe('Two-Column Guided Onboarding Wizard & Auth Session via window.nxrpc se
         if (url && !url.startsWith('https://')) {
           return {
             ...curr,
-            fProviderCustomUrl: null,
             auth: {
               ...curr.auth,
               errorMessage: 'Custom f-Provider URL must use https:// (or http://localhost).',
@@ -239,9 +249,21 @@ describe('Two-Column Guided Onboarding Wizard & Auth Session via window.nxrpc se
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: SIGN_IN_BTN_LABEL })).toBeEnabled();
 
-    // Navigate back to Step 1 and revert to default hosted nxapi-znca-api
+    // Navigate back to Step 1: no redundant "Use Default" button, and invalid re-save must stay on Step 1
     await user.click(screen.getByRole('button', { name: /nxapi-auth API/i }));
     expect(screen.getByRole('heading', { name: /Step 1: nxapi-auth API Access/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Use Default$/i })).not.toBeInTheDocument();
+
+    const persistedUrlInput = screen.getByLabelText(/Custom f-Provider URL/i);
+    await user.clear(persistedUrlInput);
+    await user.type(persistedUrlInput, 'http://still-insecure.example/api/znca');
+    await user.click(screen.getByRole('button', { name: /Save & Continue/i }));
+
+    expect(api.setFProviderUrl).toHaveBeenCalledWith('http://still-insecure.example/api/znca');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/must use https:\/\//i);
+    expect(screen.getByRole('heading', { name: /Step 1: nxapi-auth API Access/i })).toBeInTheDocument();
+
+    // Revert to default hosted nxapi-znca-api via single clear button
     await user.click(screen.getByRole('button', { name: /Use default hosted nxapi-znca-api instead/i }));
     expect(api.setFProviderUrl).toHaveBeenCalledWith(null);
     expect(screen.getByTestId('f-provider-privacy-notice')).toBeInTheDocument();
@@ -548,5 +570,43 @@ describe('Two-Column Guided Onboarding Wizard & Auth Session via window.nxrpc se
     const promptBtn = await screen.findByRole('button', { name: /Re-authenticate Watcher Account/i });
     await user.click(promptBtn);
     expect(reauthBridge.api.openFullWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not snap back to Step 3 when Step 1 state changes while already authenticated, and keeps Step 1 button labeled Save & Continue', async () => {
+    const user = userEvent.setup();
+    installOnboardingBridge(
+      makeAuthShellState(
+        {
+          status: 'authenticated',
+          hasSessionToken: true,
+          activeFProvider: 'nxapi-znca-api',
+          watcherAccount: { country: 'US', language: 'en-US', displayName: 'WatcherTwo' },
+        },
+        {
+          onboardingCompleted: false,
+          zncaConsentAccepted: true,
+          nxapiAuthClientId: 'test-client',
+        },
+      ),
+    );
+
+    render(<App view="full" />);
+    expect(
+      await screen.findByRole('heading', { name: /Step 3: Custom Discord Display Name/i }),
+    ).toBeInTheDocument();
+
+    // Navigate back to Step 1 while already authenticated
+    await user.click(screen.getByRole('button', { name: /nxapi-auth API/i }));
+    expect(screen.getByRole('heading', { name: /Step 1: nxapi-auth API Access/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Save & Continue$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Update & Continue/i })).not.toBeInTheDocument();
+
+    // Toggling consent changes step1Complete while already authenticated -> must NOT snap back to Step 3
+    const consentCheckbox = screen.getByRole('checkbox', { name: /consent/i });
+    await user.click(consentCheckbox);
+    expect(screen.getByRole('heading', { name: /Step 1: nxapi-auth API Access/i })).toBeInTheDocument();
+
+    await user.click(consentCheckbox);
+    expect(screen.getByRole('heading', { name: /Step 1: nxapi-auth API Access/i })).toBeInTheDocument();
   });
 });

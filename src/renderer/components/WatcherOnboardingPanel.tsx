@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { AppPlatform, AuthSessionState } from '../../shared/types';
+import type { AppPlatform, AppShellState, AuthSessionState } from '../../shared/types';
 import {
   AUTH_DOCS_URL,
   DiscordAppGuideBox,
@@ -76,7 +76,7 @@ export interface WatcherOnboardingPanelProps {
   onOpenOAuthSystemBrowser: () => void;
   onSubmitOAuthRedirectUrl: (url: string) => void;
   onRetryAuthSession: () => void;
-  onSetFProviderUrl: (url: string | null) => void;
+  onSetFProviderUrl: (url: string | null) => Promise<AppShellState>;
   onSetNxapiAuthClientId: (clientId: string | null) => void;
   onSetZncaConsentAccepted: (accepted: boolean) => void;
   onSetDiscordClientId: (clientId: string | null) => void | Promise<void>;
@@ -85,11 +85,15 @@ export interface WatcherOnboardingPanelProps {
 
 interface AuthAlertBannerProps {
   auth: AuthSessionState;
-  pollingPaused: boolean;
-  onRetryAuthSession: () => void;
+  pollingPaused?: boolean;
+  onRetryAuthSession?: () => void;
 }
 
-function AuthAlertBanner({ auth, pollingPaused, onRetryAuthSession }: AuthAlertBannerProps) {
+function AuthAlertBanner({
+  auth,
+  pollingPaused = false,
+  onRetryAuthSession,
+}: AuthAlertBannerProps) {
   if (!auth.reauthPrompt && !auth.errorMessage) return null;
   return (
     <div
@@ -101,7 +105,7 @@ function AuthAlertBanner({ auth, pollingPaused, onRetryAuthSession }: AuthAlertB
       {auth.status === 'transient_error' && pollingPaused ? (
         <div className="fw-alert-body">Polling is paused until authentication recovers.</div>
       ) : null}
-      {auth.status === 'transient_error' && auth.hasSessionToken ? (
+      {auth.status === 'transient_error' && auth.hasSessionToken && onRetryAuthSession ? (
         <div>
           <button type="button" className="footer-btn" onClick={onRetryAuthSession}>
             Retry Sign-In
@@ -115,52 +119,82 @@ function AuthAlertBanner({ auth, pollingPaused, onRetryAuthSession }: AuthAlertB
 interface Step1ApiAccessProps {
   auth: AuthSessionState;
   isVaultUnavailable: boolean;
-  step1Complete: boolean;
-  useSelfHosted: boolean;
   fProviderCustomUrl: string | null;
   nxapiAuthClientId: string | null;
   zncaConsentAccepted: boolean;
-  nxapiDraft: string;
-  fUrlDraft: string;
-  onNxapiDraftChange: (value: string) => void;
-  onFUrlDraftChange: (value: string) => void;
-  onToggleSelfHosted: (nextSelfHosted: boolean) => void;
   onSetZncaConsentAccepted: (accepted: boolean) => void;
-  onSaveHosted: (event: FormEvent) => void;
-  onSaveSelfHosted: (event: FormEvent) => void;
-  onRevertToHosted: () => void;
+  onSetNxapiAuthClientId: (clientId: string | null) => void;
+  onSetFProviderUrl: (url: string | null) => Promise<AppShellState>;
+  onAdvanceToStep2: () => void;
 }
 
 function Step1ApiAccess({
   auth,
   isVaultUnavailable,
-  step1Complete,
-  useSelfHosted,
   fProviderCustomUrl,
   nxapiAuthClientId,
   zncaConsentAccepted,
-  nxapiDraft,
-  fUrlDraft,
-  onNxapiDraftChange,
-  onFUrlDraftChange,
-  onToggleSelfHosted,
   onSetZncaConsentAccepted,
-  onSaveHosted,
-  onSaveSelfHosted,
-  onRevertToHosted,
+  onSetNxapiAuthClientId,
+  onSetFProviderUrl,
+  onAdvanceToStep2,
 }: Step1ApiAccessProps) {
+  const [useSelfHosted, setUseSelfHosted] = useState(() => fProviderCustomUrl !== null);
+  const [nxapiDraft, setNxapiDraft] = useState(() => nxapiAuthClientId ?? '');
+  const [fUrlDraft, setFUrlDraft] = useState(() => fProviderCustomUrl ?? '');
+
+  useEffect(() => {
+    setNxapiDraft(nxapiAuthClientId ?? '');
+  }, [nxapiAuthClientId]);
+
+  useEffect(() => {
+    setFUrlDraft(fProviderCustomUrl ?? '');
+    if (fProviderCustomUrl !== null) {
+      setUseSelfHosted(true);
+    }
+  }, [fProviderCustomUrl]);
+
+  const trimmedClientId = nxapiDraft.trim();
+  const hasInternalWhitespace = /\s/.test(trimmedClientId);
   const canSaveHosted =
-    !isVaultUnavailable && zncaConsentAccepted && nxapiDraft.trim().length > 0;
+    !isVaultUnavailable &&
+    zncaConsentAccepted &&
+    trimmedClientId.length > 0 &&
+    !hasInternalWhitespace;
   const canSaveSelfHosted = !isVaultUnavailable && fUrlDraft.trim().length > 0;
+
+  const handleSaveHosted = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canSaveHosted) return;
+    onSetNxapiAuthClientId(trimmedClientId);
+    onAdvanceToStep2();
+  };
+
+  const handleSaveSelfHosted = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = fUrlDraft.trim();
+    if (trimmed.length === 0 || isVaultUnavailable) return;
+    if (trimmed === fProviderCustomUrl && !auth.errorMessage) {
+      onAdvanceToStep2();
+      return;
+    }
+    const nextState = await onSetFProviderUrl(trimmed);
+    if (!nextState.auth.errorMessage && nextState.fProviderCustomUrl !== null) {
+      onAdvanceToStep2();
+    }
+  };
+
+  const handleRevertToHosted = () => {
+    if (fProviderCustomUrl !== null) {
+      void onSetFProviderUrl(null);
+    }
+    setFUrlDraft('');
+    setUseSelfHosted(false);
+  };
 
   return (
     <div className="step-stack">
-      {(isVaultUnavailable || useSelfHosted) && auth.errorMessage ? (
-        <div className="fw-alert error" role="alert">
-          {auth.reauthPrompt ? <div className="fw-alert-title">{auth.reauthPrompt}</div> : null}
-          <div className="fw-alert-body">{auth.errorMessage}</div>
-        </div>
-      ) : null}
+      {isVaultUnavailable || useSelfHosted ? <AuthAlertBanner auth={auth} /> : null}
 
       {useSelfHosted ? (
         <>
@@ -172,7 +206,7 @@ function Step1ApiAccess({
             </div>
           </div>
 
-          <form className="step-stack" onSubmit={onSaveSelfHosted}>
+          <form className="step-stack" onSubmit={(event) => void handleSaveSelfHosted(event)}>
             <div>
               <label className="fw-field-label" htmlFor="step1-custom-provider-input">
                 Custom f-Provider URL
@@ -185,7 +219,7 @@ function Step1ApiAccess({
                   placeholder="https://your-znca-server.example/api/znca"
                   value={fUrlDraft}
                   disabled={isVaultUnavailable}
-                  onChange={(event) => onFUrlDraftChange(event.target.value)}
+                  onChange={(event) => setFUrlDraft(event.target.value)}
                 />
                 <button
                   type="submit"
@@ -194,22 +228,12 @@ function Step1ApiAccess({
                 >
                   Save &amp; Continue
                 </button>
-                {fProviderCustomUrl ? (
-                  <button
-                    type="button"
-                    className="footer-btn"
-                    disabled={isVaultUnavailable}
-                    onClick={onRevertToHosted}
-                  >
-                    Use Default
-                  </button>
-                ) : null}
               </div>
             </div>
           </form>
 
           <div>
-            <button type="button" className="fw-ghost-link" onClick={onRevertToHosted}>
+            <button type="button" className="fw-ghost-link" onClick={handleRevertToHosted}>
               ← Use default hosted nxapi-znca-api instead
             </button>
           </div>
@@ -251,7 +275,7 @@ function Step1ApiAccess({
 
           <NxapiAuthGuideBox />
 
-          <form onSubmit={onSaveHosted}>
+          <form onSubmit={handleSaveHosted}>
             <label className="fw-field-label" htmlFor="step1-nxapi-input">
               nxapi-auth Public Client ID
             </label>
@@ -263,16 +287,18 @@ function Step1ApiAccess({
                 placeholder="Paste your Public Client ID from nxapi-auth.fancy.org.uk"
                 value={nxapiDraft}
                 disabled={isVaultUnavailable}
-                onChange={(event) => onNxapiDraftChange(event.target.value)}
+                onChange={(event) => setNxapiDraft(event.target.value)}
               />
               <button type="submit" className="fw-primary-btn" disabled={!canSaveHosted}>
-                {step1Complete && nxapiAuthClientId ? 'Update & Continue' : 'Save & Continue'}
+                Save &amp; Continue
               </button>
             </div>
             <div className="fw-field-hint">
-              {!zncaConsentAccepted
-                ? 'Accept the nxapi-znca-api disclosure above to continue.'
-                : 'Saved locally in settings.json. Never shared with third parties.'}
+              {hasInternalWhitespace
+                ? 'Client ID cannot contain spaces.'
+                : !zncaConsentAccepted
+                  ? 'Accept the nxapi-znca-api disclosure above to continue.'
+                  : 'Saved locally in settings.json. Never shared with third parties.'}
             </div>
           </form>
 
@@ -280,7 +306,7 @@ function Step1ApiAccess({
             <button
               type="button"
               className="fw-ghost-link"
-              onClick={() => onToggleSelfHosted(true)}
+              onClick={() => setUseSelfHosted(true)}
             >
               Using a self-hosted Attestation Provider?
             </button>
@@ -297,10 +323,8 @@ interface Step2WatcherSignInProps {
   pollingPaused: boolean;
   isVaultUnavailable: boolean;
   step1Complete: boolean;
-  pastedUrl: string;
-  onPastedUrlChange: (value: string) => void;
   onOpenOAuthSystemBrowser: () => void;
-  onSubmitManualRedirect: (event: FormEvent) => void;
+  onSubmitOAuthRedirectUrl: (url: string) => void;
   onRetryAuthSession: () => void;
 }
 
@@ -310,14 +334,20 @@ function Step2WatcherSignIn({
   pollingPaused,
   isVaultUnavailable,
   step1Complete,
-  pastedUrl,
-  onPastedUrlChange,
   onOpenOAuthSystemBrowser,
-  onSubmitManualRedirect,
+  onSubmitOAuthRedirectUrl,
   onRetryAuthSession,
 }: Step2WatcherSignInProps) {
+  const [pastedUrl, setPastedUrl] = useState('');
   const { primaryButtonLabel } = PHASE_COPY[phase];
   const disablePrimary = phase === 'signing_in' || isVaultUnavailable || !step1Complete;
+
+  const handleManualRedirectSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (pastedUrl.trim().length > 0 && !isVaultUnavailable) {
+      onSubmitOAuthRedirectUrl(pastedUrl);
+    }
+  };
 
   return (
     <div className="step-stack">
@@ -379,7 +409,7 @@ function Step2WatcherSignIn({
         </div>
       ) : null}
 
-      <form className="fw-fallback-form" onSubmit={onSubmitManualRedirect}>
+      <form className="fw-fallback-form" onSubmit={handleManualRedirectSubmit}>
         <label htmlFor="oauth-redirect-url" className="fw-field-label">
           Manual Fallback: Paste Redirect URL (if your browser didn&apos;t return automatically)
         </label>
@@ -389,7 +419,7 @@ function Step2WatcherSignIn({
             type="text"
             className="fw-input"
             value={pastedUrl}
-            onChange={(event) => onPastedUrlChange(event.target.value)}
+            onChange={(event) => setPastedUrl(event.target.value)}
             placeholder="npf71b963c1b7b6d119://auth#session_token_code=..."
             disabled={isVaultUnavailable}
           />
@@ -409,29 +439,45 @@ function Step2WatcherSignIn({
 interface Step3DiscordNameProps {
   auth: AuthSessionState;
   isVaultUnavailable: boolean;
-  discordDraft: string;
-  onDiscordDraftChange: (value: string) => void;
-  onSaveAndFinish: (event: FormEvent) => void;
-  onSkip: () => void;
+  discordClientId: string | null;
+  onSetDiscordClientId: (clientId: string | null) => void | Promise<void>;
+  onCompleteOnboarding: () => void;
+  onGoToStep2: () => void;
 }
 
 function Step3DiscordName({
   auth,
   isVaultUnavailable,
-  discordDraft,
-  onDiscordDraftChange,
-  onSaveAndFinish,
-  onSkip,
+  discordClientId,
+  onSetDiscordClientId,
+  onCompleteOnboarding,
+  onGoToStep2,
 }: Step3DiscordNameProps) {
+  const [discordDraft, setDiscordDraft] = useState(() => discordClientId ?? '');
   const isAuthenticated = auth.status === 'authenticated';
+
+  useEffect(() => {
+    setDiscordDraft(discordClientId ?? '');
+  }, [discordClientId]);
+
+  const finishStep3 = () => {
+    if (isAuthenticated) {
+      onCompleteOnboarding();
+    } else {
+      onGoToStep2();
+    }
+  };
+
+  const handleSaveAndFinish = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = discordDraft.trim();
+    if (trimmed.length === 0) return;
+    void Promise.resolve(onSetDiscordClientId(trimmed)).then(finishStep3);
+  };
 
   return (
     <div className="step-stack">
-      {isVaultUnavailable && auth.errorMessage ? (
-        <div className="fw-alert error" role="alert">
-          <div className="fw-alert-body">{auth.errorMessage}</div>
-        </div>
-      ) : null}
+      {isVaultUnavailable ? <AuthAlertBanner auth={auth} /> : null}
 
       {isAuthenticated ? (
         <div className="fw-alert success">
@@ -456,7 +502,7 @@ function Step3DiscordName({
 
       <DiscordAppGuideBox />
 
-      <form onSubmit={onSaveAndFinish}>
+      <form onSubmit={handleSaveAndFinish}>
         <label className="fw-field-label" htmlFor="step3-discord-input">
           Custom Discord Application ID (optional)
         </label>
@@ -468,7 +514,7 @@ function Step3DiscordName({
             inputMode="numeric"
             placeholder="Paste Discord Application ID (e.g. named Nintendo Switch 2)"
             value={discordDraft}
-            onChange={(event) => onDiscordDraftChange(event.target.value)}
+            onChange={(event) => setDiscordDraft(event.target.value)}
           />
           <button
             type="submit"
@@ -485,7 +531,7 @@ function Step3DiscordName({
       </form>
 
       <div className="step-actions">
-        <button type="button" className="footer-btn" onClick={onSkip}>
+        <button type="button" className="footer-btn" onClick={finishStep3}>
           Skip — Use Default (nxrpc)
         </button>
       </div>
@@ -529,45 +575,19 @@ export function WatcherOnboardingPanel({
     if (auth.status === 'authenticated' && !onboardingCompleted) return 3;
     return step1Complete ? 2 : 1;
   });
-  const [useSelfHosted, setUseSelfHosted] = useState(() => fProviderCustomUrl !== null);
-  const [nxapiDraft, setNxapiDraft] = useState(() => nxapiAuthClientId ?? '');
-  const [fUrlDraft, setFUrlDraft] = useState(() => fProviderCustomUrl ?? '');
-  const [discordDraft, setDiscordDraft] = useState(() => discordClientId ?? '');
-  const [pastedUrl, setPastedUrl] = useState('');
 
   const prevAuthStatusRef = useRef(auth.status);
-  const pendingSelfHostedAdvanceRef = useRef(false);
 
   useEffect(() => {
-    setNxapiDraft(nxapiAuthClientId ?? '');
-  }, [nxapiAuthClientId]);
-
-  useEffect(() => {
-    setFUrlDraft(fProviderCustomUrl ?? '');
-    if (fProviderCustomUrl !== null) {
-      setUseSelfHosted(true);
-    }
-  }, [fProviderCustomUrl]);
-
-  useEffect(() => {
-    setDiscordDraft(discordClientId ?? '');
-  }, [discordClientId]);
-
-  useEffect(() => {
-    if (!pendingSelfHostedAdvanceRef.current) return;
-    if (fProviderCustomUrl !== null) {
-      pendingSelfHostedAdvanceRef.current = false;
-      setActiveStep(2);
-    } else if (auth.errorMessage) {
-      pendingSelfHostedAdvanceRef.current = false;
-    }
-  }, [fProviderCustomUrl, auth.errorMessage]);
-
-  useEffect(() => {
-    if (auth.status === 'authenticated' && !onboardingCompleted) {
+    const prevStatus = prevAuthStatusRef.current;
+    if (
+      prevStatus !== 'authenticated' &&
+      auth.status === 'authenticated' &&
+      !onboardingCompleted
+    ) {
       setActiveStep(3);
     } else if (
-      prevAuthStatusRef.current !== auth.status &&
+      prevStatus !== auth.status &&
       (auth.status === 'reauth_required' ||
         auth.status === 'transient_error' ||
         auth.status === 'vault_unavailable') &&
@@ -599,63 +619,6 @@ export function WatcherOnboardingPanel({
   const currentDef = STEP_BY_NUM[activeStep];
   const currentStatus = stepStatus[activeStep];
   const vaultLabel = platform === 'win32' ? 'Windows DPAPI' : 'macOS Keychain';
-
-  const handleSaveHosted = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = nxapiDraft.trim();
-    if (!zncaConsentAccepted || trimmed.length === 0 || isVaultUnavailable) return;
-    onSetNxapiAuthClientId(trimmed);
-    setActiveStep(2);
-  };
-
-  const handleSaveSelfHosted = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = fUrlDraft.trim();
-    if (trimmed.length === 0 || isVaultUnavailable) return;
-    if (trimmed === fProviderCustomUrl) {
-      setActiveStep(2);
-      return;
-    }
-    pendingSelfHostedAdvanceRef.current = true;
-    onSetFProviderUrl(trimmed);
-  };
-
-  const handleRevertToHosted = () => {
-    pendingSelfHostedAdvanceRef.current = false;
-    if (fProviderCustomUrl !== null) {
-      onSetFProviderUrl(null);
-    }
-    setFUrlDraft('');
-    setUseSelfHosted(false);
-  };
-
-  const handleManualRedirectSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (pastedUrl.trim().length > 0 && !isVaultUnavailable) {
-      onSubmitOAuthRedirectUrl(pastedUrl);
-    }
-  };
-
-  const handleSaveDiscordAndFinish = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = discordDraft.trim();
-    if (trimmed.length === 0) return;
-    void Promise.resolve(onSetDiscordClientId(trimmed)).then(() => {
-      if (step2Complete) {
-        onCompleteOnboarding();
-      } else {
-        setActiveStep(2);
-      }
-    });
-  };
-
-  const handleSkipStep3 = () => {
-    if (step2Complete) {
-      onCompleteOnboarding();
-    } else {
-      setActiveStep(2);
-    }
-  };
 
   return (
     <>
@@ -702,8 +665,8 @@ export function WatcherOnboardingPanel({
           <div className="split-facts-title">Privacy &amp; Safety</div>
           <ul className="split-facts-list">
             <li>
-              <strong>Main account untouched:</strong> observes via a free secondary Watcher
-              Account.
+              <strong>Primary Nintendo Account untouched:</strong> observes via a free secondary
+              Watcher Account.
             </li>
             <li>
               <strong>Encrypted locally:</strong> tokens protected with {vaultLabel}.
@@ -733,20 +696,13 @@ export function WatcherOnboardingPanel({
           <Step1ApiAccess
             auth={auth}
             isVaultUnavailable={isVaultUnavailable}
-            step1Complete={step1Complete}
-            useSelfHosted={useSelfHosted}
             fProviderCustomUrl={fProviderCustomUrl}
             nxapiAuthClientId={nxapiAuthClientId}
             zncaConsentAccepted={zncaConsentAccepted}
-            nxapiDraft={nxapiDraft}
-            fUrlDraft={fUrlDraft}
-            onNxapiDraftChange={setNxapiDraft}
-            onFUrlDraftChange={setFUrlDraft}
-            onToggleSelfHosted={setUseSelfHosted}
             onSetZncaConsentAccepted={onSetZncaConsentAccepted}
-            onSaveHosted={handleSaveHosted}
-            onSaveSelfHosted={handleSaveSelfHosted}
-            onRevertToHosted={handleRevertToHosted}
+            onSetNxapiAuthClientId={onSetNxapiAuthClientId}
+            onSetFProviderUrl={onSetFProviderUrl}
+            onAdvanceToStep2={() => setActiveStep(2)}
           />
         ) : activeStep === 2 ? (
           <Step2WatcherSignIn
@@ -755,20 +711,18 @@ export function WatcherOnboardingPanel({
             pollingPaused={pollingPaused}
             isVaultUnavailable={isVaultUnavailable}
             step1Complete={step1Complete}
-            pastedUrl={pastedUrl}
-            onPastedUrlChange={setPastedUrl}
             onOpenOAuthSystemBrowser={onOpenOAuthSystemBrowser}
-            onSubmitManualRedirect={handleManualRedirectSubmit}
+            onSubmitOAuthRedirectUrl={onSubmitOAuthRedirectUrl}
             onRetryAuthSession={onRetryAuthSession}
           />
         ) : (
           <Step3DiscordName
             auth={auth}
             isVaultUnavailable={isVaultUnavailable}
-            discordDraft={discordDraft}
-            onDiscordDraftChange={setDiscordDraft}
-            onSaveAndFinish={handleSaveDiscordAndFinish}
-            onSkip={handleSkipStep3}
+            discordClientId={discordClientId}
+            onSetDiscordClientId={onSetDiscordClientId}
+            onCompleteOnboarding={onCompleteOnboarding}
+            onGoToStep2={() => setActiveStep(2)}
           />
         )}
       </section>

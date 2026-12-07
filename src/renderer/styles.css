@@ -1224,10 +1224,3 @@ body,
   color: var(--text-2);
 }
 
-@media (max-width: 620px) {
-  .split-rail {
-    width: 204px;
-    padding: 12px 10px;
-  }
-}
-

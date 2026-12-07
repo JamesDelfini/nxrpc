@@ -1,9 +1,10 @@
+import { NXRPC_REPO_URL } from '../../shared/constants';
+
 export const NXAPI_PUBLIC_API_TERMS_URL =
   'https://github.com/samuelthomas2774/nxapi-znca-api/blob/docs/docs/public-api-terms.md';
 export const NXAPI_AUTH_URL = 'https://nxapi-auth.fancy.org.uk/';
 export const DISCORD_DEV_PORTAL_URL = 'https://discord.com/developers/applications';
-export const AUTH_DOCS_URL =
-  'https://github.com/JamesDelfini/nxrpc/blob/main/docs/authentication.md';
+export const AUTH_DOCS_URL = `${NXRPC_REPO_URL}/blob/main/docs/authentication.md`;
 export const UNOFFICIAL_DISCLAIMER_TEXT =
   'nxrpc is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Nintendo Co., Ltd. or Discord Inc. All trademarks belong to their respective owners.';
 

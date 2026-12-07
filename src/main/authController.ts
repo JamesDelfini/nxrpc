@@ -78,11 +78,13 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     reauthPrompt: null,
   };
 
+  const getEffectiveNxapiAuthClientId = (): string | null =>
+    nxapiAuthClientId ?? normalizeNxapiAuthClientId(process.env.NXAPI_AUTH_CLIENT_ID);
+
   const getZncaContext = (): ZncaRequestContext => ({
     fetchFn: deps.fetchFn,
     customUrl: fProviderCustomUrl,
-    nxapiAuthClientId:
-      nxapiAuthClientId ?? normalizeNxapiAuthClientId(process.env.NXAPI_AUTH_CLIENT_ID),
+    nxapiAuthClientId: getEffectiveNxapiAuthClientId(),
     consentAccepted: zncaConsentAccepted,
     nxapiAuthClient,
   });
@@ -90,7 +92,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
   const getSnapshot = (): AuthSnapshot => ({
     auth: { ...authState },
     fProviderCustomUrl,
-    nxapiAuthClientId,
+    nxapiAuthClientId: getEffectiveNxapiAuthClientId(),
     zncaConsentAccepted,
   });
 
