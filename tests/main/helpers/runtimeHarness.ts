@@ -6,29 +6,15 @@ import type { DiscordActivityInput, DiscordTransport } from '../../../src/main/d
 import type {
   ElectronHost,
   HostImage,
-  HostOAuthWindow,
   HostTray,
   HostWindow,
   HostWindowOptions,
-  OAuthNavigationEvent,
-  OAuthWindowOptions,
   Rectangle,
   TemplateImageRepresentation,
   TrayMenuItem,
 } from '../../../src/main/electronHost';
 import type { AppPlatform, AppShellState, AppWindowKind } from '../../../src/shared/types';
 import { IPC_CHANNELS } from '../../../src/shared/ipc';
-
-export interface FakeOAuthWindowRecord {
-  options: OAuthWindowOptions;
-  loadedUrls: string[];
-  destroyed: boolean;
-  closed: boolean;
-  focusCount: number;
-  emitRedirect: (url: string) => { prevented: boolean };
-  emitNavigate: (url: string) => { prevented: boolean };
-  emitUserClose: () => void;
-}
 
 export interface FakeHostWindow extends HostWindow {
   focusedCount: number;
@@ -65,6 +51,7 @@ export interface RuntimeHarnessOptions {
   encryptionAvailable?: boolean;
   shouldReEncrypt?: boolean;
   decryptError?: Error | null;
+  openExternalError?: Error | null;
   discordConnected?: boolean;
   supportsDiscordConnect?: boolean;
   discordOnline?: boolean;
@@ -79,6 +66,7 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   let encryptionAvailable = options.encryptionAvailable ?? true;
   let shouldReEncrypt = options.shouldReEncrypt ?? false;
   let decryptError = options.decryptError ?? null;
+  let openExternalError = options.openExternalError ?? null;
   let discordOnline = options.discordOnline ?? true;
   let discordConnected = options.discordConnected ?? false;
   let connectedClientId: string | null = null;
@@ -99,7 +87,6 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   const loginItemCallDetails: Array<{ enabled: boolean; args?: string[] }> = [];
   const registeredProtocols: string[] = [];
   const openedExternalUrls: string[] = [];
-  const clearedPartitions: string[] = [];
   const encryptCalls: string[] = [];
   const decryptCalls: Buffer[] = [];
   const connectCalls: string[] = [];
@@ -112,7 +99,6 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   const createdImages: FakeHostImageRecord[] = [];
   const imageRecords = new WeakMap<HostImage, FakeHostImageRecord>();
   const sentMessages: Array<{ kind: AppWindowKind; channel: string; payload: AppShellState }> = [];
-  const oauthWindows: FakeOAuthWindowRecord[] = [];
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
 
   const createWindow = (winOpts: HostWindowOptions): FakeHostWindow => {
@@ -221,54 +207,6 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
       });
     },
     createWindow,
-    createOAuthWindow: (winOpts): HostOAuthWindow => {
-      const redirectListeners: Array<(event: OAuthNavigationEvent) => void> = [];
-      const navigateListeners: Array<(event: OAuthNavigationEvent) => void> = [];
-      const closedListeners: Array<() => void> = [];
-      const record: FakeOAuthWindowRecord = {
-        options: winOpts,
-        loadedUrls: [],
-        destroyed: false,
-        closed: false,
-        focusCount: 0,
-        emitRedirect: (url) => {
-          let prevented = false;
-          for (const fn of redirectListeners) fn({ url, preventDefault: () => (prevented = true) });
-          return { prevented };
-        },
-        emitNavigate: (url) => {
-          let prevented = false;
-          for (const fn of navigateListeners) fn({ url, preventDefault: () => (prevented = true) });
-          return { prevented };
-        },
-        emitUserClose: () => {
-          record.closed = true;
-          record.destroyed = true;
-          for (const fn of closedListeners) fn();
-        },
-      };
-      oauthWindows.push(record);
-      return {
-        loadURL: async (url) => {
-          record.loadedUrls.push(url);
-        },
-        focus: () => {
-          record.focusCount += 1;
-        },
-        close: () => {
-          record.closed = true;
-          record.destroyed = true;
-          for (const fn of closedListeners) fn();
-        },
-        destroy: () => {
-          record.destroyed = true;
-        },
-        isDestroyed: () => record.destroyed,
-        onWillRedirect: (fn) => redirectListeners.push(fn),
-        onWillNavigate: (fn) => navigateListeners.push(fn),
-        onClosed: (fn) => closedListeners.push(fn),
-      };
-    },
     createTemplateImage: (representations): HostImage => {
       const record: FakeHostImageRecord = { representations, isTemplate: false };
       createdImages.push(record);
@@ -340,10 +278,10 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     },
     getUserDataPath: () => dataDir,
     openExternal: async (url) => {
+      if (openExternalError) {
+        throw openExternalError;
+      }
       openedExternalUrls.push(url);
-    },
-    clearPartitionStorage: async (partition) => {
-      clearedPartitions.push(partition);
     },
     safeStorage: {
       isAsyncEncryptionAvailable: async () => encryptionAvailable,
@@ -426,7 +364,6 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     loginItemCallDetails,
     registeredProtocols,
     openedExternalUrls,
-    clearedPartitions,
     encryptCalls,
     decryptCalls,
     connectCalls,
@@ -436,7 +373,6 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     createdTrays,
     createdImages,
     sentMessages,
-    oauthWindows,
     ipcHandlers,
     getQuitCount: () => quitCount,
     getConnectedClientId: () => connectedClientId,
@@ -448,6 +384,9 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     },
     setDecryptError: (err: Error | null) => {
       decryptError = err;
+    },
+    setOpenExternalError: (err: Error | null) => {
+      openExternalError = err;
     },
     setDiscordConnected: (next: boolean) => {
       discordConnected = next;

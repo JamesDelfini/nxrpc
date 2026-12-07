@@ -7,8 +7,6 @@ const nxrpcApi: NxrpcApi = {
   updateSettings: (patch: Partial<ActivityToggleSettings>) =>
     ipcRenderer.invoke(IPC_CHANNELS.UPDATE_SETTINGS, patch) as Promise<AppShellState>,
   pollNow: () => ipcRenderer.invoke(IPC_CHANNELS.POLL_NOW) as Promise<AppShellState>,
-  startOAuthWindow: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.START_OAUTH_WINDOW) as Promise<AppShellState>,
   openOAuthSystemBrowser: () =>
     ipcRenderer.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER) as Promise<AppShellState>,
   submitOAuthRedirectUrl: (redirectUrl: string) =>

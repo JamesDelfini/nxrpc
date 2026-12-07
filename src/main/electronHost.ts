@@ -82,34 +82,6 @@ export interface TemplateImageRepresentation {
   scaleFactor: number;
 }
 
-export interface OAuthWindowOptions {
-  width: number;
-  height: number;
-  title: string;
-  webPreferences: {
-    partition: 'persist:nintendo-auth';
-    sandbox: true;
-    contextIsolation: true;
-    nodeIntegration: false;
-  };
-}
-
-export interface OAuthNavigationEvent {
-  url: string;
-  preventDefault: () => void;
-}
-
-export interface HostOAuthWindow {
-  loadURL: (url: string) => Promise<void>;
-  focus: () => void;
-  close: () => void;
-  destroy: () => void;
-  isDestroyed: () => boolean;
-  onWillRedirect: (listener: (event: OAuthNavigationEvent) => void) => void;
-  onWillNavigate: (listener: (event: OAuthNavigationEvent) => void) => void;
-  onClosed: (listener: () => void) => void;
-}
-
 export interface HostSafeStorage {
   isAsyncEncryptionAvailable: () => Promise<boolean>;
   encryptStringAsync: (plainText: string) => Promise<Buffer>;
@@ -135,7 +107,6 @@ export interface ElectronHost {
   setDockVisible: (visible: boolean) => void;
   setLaunchAtLogin: (enabled: boolean, options?: LaunchAtLoginOptions) => void;
   createWindow: (options: HostWindowOptions) => HostWindow;
-  createOAuthWindow: (options: OAuthWindowOptions) => HostOAuthWindow;
   createTemplateImage: (representations: TemplateImageRepresentation[]) => HostImage;
   createTray: (image: HostImage, tooltip: string) => HostTray;
   getWorkAreaForPoint: (point: { x: number; y: number }) => Rectangle;
@@ -143,7 +114,6 @@ export interface ElectronHost {
   removeIpcHandler: (channel: string) => void;
   getUserDataPath: () => string;
   openExternal: (url: string) => Promise<void>;
-  clearPartitionStorage: (partition: string) => Promise<void>;
   safeStorage: HostSafeStorage;
   now: () => number;
 }

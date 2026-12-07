@@ -180,7 +180,6 @@ export function makeAppShellState(
 export interface NxrpcBridgeHandlers {
   updateSettings?: (current: AppShellState, patch: Partial<ActivityToggleSettings>) => AppShellState;
   pollNow?: (current: AppShellState) => AppShellState;
-  startOAuthWindow?: (current: AppShellState) => AppShellState;
   openOAuthSystemBrowser?: (current: AppShellState) => AppShellState;
   submitOAuthRedirectUrl?: (current: AppShellState, url: string) => AppShellState;
   retryAuthSession?: (current: AppShellState) => AppShellState;
@@ -223,10 +222,6 @@ export function installNxrpcBridge(
           ? handlers.pollNow(state)
           : { ...state, preview: { ...state.preview, syncedSecondsAgo: 0 } },
       );
-      return state;
-    }),
-    startOAuthWindow: vi.fn(async () => {
-      if (handlers.startOAuthWindow) publish(handlers.startOAuthWindow(state));
       return state;
     }),
     openOAuthSystemBrowser: vi.fn(async () => {

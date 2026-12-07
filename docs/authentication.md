@@ -24,10 +24,11 @@ Your main Nintendo Account credentials never touch `nxrpc`.
 
 Sign-in happens in two distinct stages:
 
-### Stage A — Official Nintendo OAuth 2.0 PKCE (`accounts.nintendo.com`)
-- `nxrpc` talks **directly to Nintendo** using standard OAuth 2.0 PKCE (`response_type=session_token_code`, `npf71b963c1b7b6d119://auth`, scope `openid user user.birthday user.screenName`).
+### Stage A — Official Nintendo OAuth 2.0 PKCE via System Browser (`accounts.nintendo.com`)
+- `nxrpc` opens Nintendo's official OAuth 2.0 PKCE authorization page (`accounts.nintendo.com`, `response_type=session_token_code`, `npf71b963c1b7b6d119://auth`, scope `openid user user.birthday user.screenName`) in your **native system browser** rather than an embedded login window, so macOS and Windows passkeys, Touch ID, password managers, and 2FA work natively.
+- After signing in with your **`Watcher Account`** and clicking **Select this account**, your browser returns automatically to `nxrpc` via the registered `npf71b963c1b7b6d119://` custom URL protocol (macOS `open-url` / Windows single-instance protocol handoff). If your browser or portable Windows setup does not auto-redirect custom protocol URLs, you can right-click **Select this account**, copy the link, and paste it into the always-visible manual Redirect URL fallback field in the app.
 - No third-party service is involved here.
-- Nintendo returns a long-lived `session_token`, which `nxrpc` encrypts immediately using OS credential encryption (macOS Keychain on macOS, Windows DPAPI on Windows via Electron's async `safeStorage` API — zero plaintext fallback).
+- `nxrpc` exchanges the authorization code and PKCE verifier directly with `accounts.nintendo.com` for a long-lived `session_token`, which is encrypted immediately using OS credential encryption (macOS Keychain on macOS, Windows DPAPI on Windows via Electron's async `safeStorage` API — zero plaintext fallback).
 
 ### Stage B — Nintendo Coral v4 Login & Friend Polling (`api-lp1.znc.srv.nintendo.net`)
 Nintendo's Coral v4 API (`/v4/Account/Login`, `/v4/Account/GetToken`, `/v4/Friend/List`) enforces two client-side anti-tampering checks derived from Nintendo's official Switch Online Android app:

@@ -56,6 +56,8 @@ describe('createAppRuntime', () => {
     });
     expect(harness.ipcHandlers.has('nxrpc:set-preview-stub-mode')).toBe(false);
     expect(Object.values(IPC_CHANNELS)).not.toContain('nxrpc:set-preview-stub-mode');
+    expect(harness.ipcHandlers.has('nxrpc:start-oauth-window')).toBe(false);
+    expect(Object.values(IPC_CHANNELS)).not.toContain('nxrpc:start-oauth-window');
   });
 
   it('hides Dock by default, keeps windows hidden on boot, and focuses Full Window on second-instance launch', async () => {

@@ -453,10 +453,6 @@ export async function createAppRuntime(
     await pollingController.pollNow();
     return getState();
   });
-  host.handleIpc(IPC_CHANNELS.START_OAUTH_WINDOW, async () => {
-    await authController.startOAuthWindow();
-    return getState();
-  });
   host.handleIpc(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER, async () => {
     await authController.openOAuthSystemBrowser();
     return getState();

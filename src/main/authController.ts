@@ -3,7 +3,7 @@ import {
   getEncryptionUnavailableMessage,
 } from '../shared/credentialCopy';
 import type { AuthSessionState } from '../shared/types';
-import type { ElectronHost, HostOAuthWindow } from './electronHost';
+import type { ElectronHost } from './electronHost';
 import {
   authenticateCoralSession,
   createPkceFlow,
@@ -11,7 +11,6 @@ import {
   isOAuthRedirectUrl,
   NintendoAuthError,
   normalizeCustomFProviderUrl,
-  OAUTH_PARTITION,
   parseOAuthRedirectUrl,
   type PendingPkceFlow,
 } from './nintendoAuth';
@@ -50,7 +49,6 @@ export interface AuthController {
   getZncaContext: () => ZncaRequestContext;
   getCoralCredential: () => CoralCredential | null;
   refreshCoralAuthSession: () => Promise<boolean>;
-  startOAuthWindow: () => Promise<void>;
   openOAuthSystemBrowser: () => Promise<void>;
   submitOAuthRedirectUrl: (redirectUrl: string) => Promise<void>;
   handleOAuthCallbackUrl: (callbackUrl: string) => Promise<boolean>;
@@ -65,8 +63,6 @@ export interface AuthController {
 /** Coordinates Watcher Account OAuth PKCE, Coral Auth Session, f-provider config, and encrypted vault state. */
 export function createAuthController(deps: AuthControllerDeps): AuthController {
   let pendingPkce: PendingPkceFlow | null = null;
-  let activeOAuthWindow: HostOAuthWindow | null = null;
-  let markWindowSuperseded: (() => void) | null = null;
   let fProviderCustomUrl: string | null = null;
   let nxapiAuthClientId: string | null = null;
   let zncaConsentAccepted = false;
@@ -109,15 +105,6 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     };
     deps.onStateChanged();
     return false;
-  };
-
-  const closeActiveOAuthWindow = (): void => {
-    markWindowSuperseded?.();
-    markWindowSuperseded = null;
-    if (activeOAuthWindow && !activeOAuthWindow.isDestroyed()) {
-      activeOAuthWindow.close();
-    }
-    activeOAuthWindow = null;
   };
 
   const ensureEncryptionAvailable = async (): Promise<boolean> => {
@@ -291,81 +278,6 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     }
   };
 
-  const startOAuthWindow = async (): Promise<void> => {
-    if (!(await ensureEncryptionAvailable())) {
-      return;
-    }
-    if (!ensureHostedConsentBeforeOAuth()) {
-      return;
-    }
-    if (activeOAuthWindow && !activeOAuthWindow.isDestroyed()) {
-      activeOAuthWindow.focus();
-      return;
-    }
-
-    const flow = createPkceFlow();
-    pendingPkce = flow;
-    authState = {
-      ...authState,
-      status: 'signing_in',
-      pendingSystemBrowserUrl: false,
-      errorMessage: null,
-      reauthPrompt: null,
-    };
-
-    const oauthWin = deps.host.createOAuthWindow({
-      width: 520,
-      height: 680,
-      title: 'Sign in with Watcher Account',
-      webPreferences: {
-        partition: OAUTH_PARTITION,
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    activeOAuthWindow = oauthWin;
-
-    let intercepted = false;
-    let superseded = false;
-    markWindowSuperseded = () => {
-      superseded = true;
-    };
-
-    const handleNavigation = (event: { url: string; preventDefault: () => void }) => {
-      if (!isOAuthRedirectUrl(event.url)) {
-        return;
-      }
-      event.preventDefault();
-      if (intercepted) return;
-      intercepted = true;
-      if (!oauthWin.isDestroyed()) {
-        oauthWin.close();
-      }
-      void submitOAuthRedirectUrl(event.url);
-    };
-
-    oauthWin.onWillRedirect(handleNavigation);
-    oauthWin.onWillNavigate(handleNavigation);
-    oauthWin.onClosed(() => {
-      if (activeOAuthWindow === oauthWin) {
-        activeOAuthWindow = null;
-        markWindowSuperseded = null;
-      }
-      if (!intercepted && !superseded && authState.status === 'signing_in') {
-        pendingPkce = null;
-        authState = {
-          ...authState,
-          status: authSecrets ? 'authenticated' : 'unauthenticated',
-        };
-        deps.onStateChanged();
-      }
-    });
-
-    await oauthWin.loadURL(flow.authorizeUrl);
-    deps.onStateChanged();
-  };
-
   const openOAuthSystemBrowser = async (): Promise<void> => {
     if (!(await ensureEncryptionAvailable())) {
       return;
@@ -373,7 +285,6 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     if (!ensureHostedConsentBeforeOAuth()) {
       return;
     }
-    closeActiveOAuthWindow();
 
     const flow = createPkceFlow();
     pendingPkce = flow;
@@ -465,14 +376,12 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
 
   const signOut = async (): Promise<void> => {
     pendingPkce = null;
-    closeActiveOAuthWindow();
     nxapiAuthClient.clearCache();
     await deps.clearDiscordPresence();
     deps.onSignedOut();
     authSecrets = null;
     await deps.vault.clear();
     await deps.settingsStore.update({ targetNsaId: null });
-    await deps.host.clearPartitionStorage(OAUTH_PARTITION).catch(() => {});
     const encryptionAvailable = await deps.vault.isEncryptionAvailable();
     authState = {
       status: encryptionAvailable ? 'unauthenticated' : 'vault_unavailable',
@@ -487,12 +396,8 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
   };
 
   const dispose = (): void => {
-    markWindowSuperseded?.();
+    pendingPkce = null;
     nxapiAuthClient.clearCache();
-    if (activeOAuthWindow && !activeOAuthWindow.isDestroyed()) {
-      activeOAuthWindow.destroy();
-    }
-    activeOAuthWindow = null;
   };
 
   const getCoralCredential = (): CoralCredential | null => {
@@ -518,7 +423,6 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     if (!isOAuthRedirectUrl(callbackUrl) || !pendingPkce) {
       return false;
     }
-    closeActiveOAuthWindow();
     await submitOAuthRedirectUrl(callbackUrl);
     return true;
   };
@@ -529,7 +433,6 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     getZncaContext,
     getCoralCredential,
     refreshCoralAuthSession,
-    startOAuthWindow,
     openOAuthSystemBrowser,
     submitOAuthRedirectUrl,
     handleOAuthCallbackUrl,

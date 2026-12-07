@@ -15,7 +15,6 @@ export { DEFAULT_NSO_VERSION };
 export const NINTENDO_CLIENT_ID = '71b963c1b7b6d119';
 export const NINTENDO_REDIRECT_SCHEME = `npf${NINTENDO_CLIENT_ID}`;
 export const NINTENDO_REDIRECT_URI = `${NINTENDO_REDIRECT_SCHEME}://auth`;
-export const OAUTH_PARTITION = 'persist:nintendo-auth' as const;
 
 const CORAL_V4_LOGIN_URL = 'https://api-lp1.znc.srv.nintendo.net/v4/Account/Login';
 const CORAL_V4_GET_TOKEN_URL = 'https://api-lp1.znc.srv.nintendo.net/v4/Account/GetToken';

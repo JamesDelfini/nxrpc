@@ -4,7 +4,6 @@ export const IPC_CHANNELS = {
   GET_SHELL_STATE: 'nxrpc:get-shell-state',
   UPDATE_SETTINGS: 'nxrpc:update-settings',
   POLL_NOW: 'nxrpc:poll-now',
-  START_OAUTH_WINDOW: 'nxrpc:start-oauth-window',
   OPEN_OAUTH_SYSTEM_BROWSER: 'nxrpc:open-oauth-system-browser',
   SUBMIT_OAUTH_REDIRECT_URL: 'nxrpc:submit-oauth-redirect-url',
   RETRY_AUTH_SESSION: 'nxrpc:retry-auth-session',
@@ -26,7 +25,6 @@ export interface NxrpcApi {
   getShellState: () => Promise<AppShellState>;
   updateSettings: (patch: Partial<ActivityToggleSettings>) => Promise<AppShellState>;
   pollNow: () => Promise<AppShellState>;
-  startOAuthWindow: () => Promise<AppShellState>;
   openOAuthSystemBrowser: () => Promise<AppShellState>;
   submitOAuthRedirectUrl: (redirectUrl: string) => Promise<AppShellState>;
   retryAuthSession: () => Promise<AppShellState>;

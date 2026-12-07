@@ -90,9 +90,16 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(state.auth.status).toBe('vault_unavailable');
     expect(state.auth.errorMessage).toMatch(/encryption|keychain/i);
 
-    const afterAttempt = await harness.invoke(IPC_CHANNELS.START_OAUTH_WINDOW);
+    const afterAttempt = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
     expect(afterAttempt.auth.status).toBe('vault_unavailable');
-    expect(harness.oauthWindows).toHaveLength(0);
+    expect(afterAttempt.auth.pendingSystemBrowserUrl).toBe(false);
+    expect(harness.openedExternalUrls).toHaveLength(0);
+
+    const afterManualAttempt = await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      'npf71b963c1b7b6d119://auth#session_token_code=blocked&state=blocked',
+    );
+    expect(afterManualAttempt.auth.status).toBe('vault_unavailable');
     expect(fs.existsSync(path.join(harness.dataDir, 'auth-session.vault'))).toBe(false);
   });
 
@@ -239,7 +246,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(state.auth.errorMessage).not.toMatch(/keychain/i);
   });
 
-  it('completes primary OAuth PKCE via isolated BrowserWindow will-redirect, nxapi-znca-api Coral v4 Login, and vault restart', async () => {
+  it('completes primary System Browser OAuth PKCE flow, nxapi-znca-api Coral v4 Login, and vault restart', async () => {
     let capturedVerifier: string | null = null;
 
     const mockFetch: typeof globalThis.fetch = vi.fn(async (input, init) => {
@@ -322,38 +329,34 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     });
 
     await acceptZncaOnboarding(harness);
-    const startedState = await harness.invoke(IPC_CHANNELS.START_OAUTH_WINDOW);
-    expect(startedState.auth.status).toBe('signing_in');
-    expect(harness.oauthWindows).toHaveLength(1);
+    const startedState = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(startedState.auth.status).toBe('unauthenticated');
+    expect(startedState.auth.pendingSystemBrowserUrl).toBe(true);
+    expect(startedState.auth.errorMessage).toBeNull();
+    expect(harness.openedExternalUrls).toHaveLength(1);
 
-    const oauthWin = harness.oauthWindows[0]!;
-    expect(oauthWin.options.webPreferences).toEqual({
-      partition: 'persist:nintendo-auth',
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-    });
-    const authorizeUrl = new URL(oauthWin.loadedUrls[0]!);
+    const authorizeUrl = new URL(harness.openedExternalUrls[0]!);
     expect(authorizeUrl.origin + authorizeUrl.pathname).toBe('https://accounts.nintendo.com/connect/1.0.0/authorize');
     expect(authorizeUrl.searchParams.get('client_id')).toBe('71b963c1b7b6d119');
     expect(authorizeUrl.searchParams.get('redirect_uri')).toBe('npf71b963c1b7b6d119://auth');
     expect(authorizeUrl.searchParams.get('response_type')).toBe('session_token_code');
+    expect(authorizeUrl.searchParams.get('scope')).toBe('openid user user.birthday user.screenName');
     expect(authorizeUrl.searchParams.get('session_token_code_challenge_method')).toBe('S256');
     const stateParam = authorizeUrl.searchParams.get('state')!;
     const challengeParam = authorizeUrl.searchParams.get('session_token_code_challenge')!;
     expect(stateParam.length).toBeGreaterThan(10);
+    expect(challengeParam.length).toBeGreaterThan(20);
 
-    const redirectOutcome = oauthWin.emitRedirect(
+    harness.triggerOpenUrl(
       `npf71b963c1b7b6d119://auth#session_token_code=code-redirect-123&state=${encodeURIComponent(stateParam)}`,
     );
-    expect(redirectOutcome.prevented).toBe(true);
-    expect(oauthWin.closed).toBe(true);
 
     await vi.waitFor(() => {
       expect(runtime!.getState().auth.status).toBe('authenticated');
     });
 
     const authedState = runtime!.getState();
+    expect(authedState.auth.pendingSystemBrowserUrl).toBe(false);
     expect(authedState.auth.activeFProvider).toBe('nxapi-znca-api');
     expect(authedState.auth.hasSessionToken).toBe(true);
     expect(authedState.auth.watcherAccount).toEqual({
@@ -381,8 +384,8 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(restartedRuntime!.getState().auth.watcherAccount?.displayName).toBe('WatcherTwo');
   });
 
-  it('intercepts npf redirect on will-navigate, rejects mismatched PKCE state, and resets when OAuth window closes early', async () => {
-    const mockFetch = createNintendoMockFetch({ sessionToken: 'sess-nav', country: 'JP', language: 'ja-JP' });
+  it('generates a fresh PKCE state when reopening System Browser OAuth while waiting and rejects callbacks carrying the superseded state', async () => {
+    const mockFetch = createNintendoMockFetch({ sessionToken: 'sess-reopen', country: 'JP', language: 'ja-JP' });
 
     const harness = createRuntimeTestHarness({ fetchImpl: mockFetch });
     tempDirsToClean.push(harness.dataDir);
@@ -396,37 +399,110 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
 
     await acceptZncaOnboarding(harness);
 
-    // 1. User closes OAuth window manually before signing in
-    await harness.invoke(IPC_CHANNELS.START_OAUTH_WINDOW);
-    expect(runtime!.getState().auth.status).toBe('signing_in');
-    harness.oauthWindows[0]!.emitUserClose();
-    expect(runtime!.getState().auth.status).toBe('unauthenticated');
+    const firstLaunch = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(firstLaunch.auth.pendingSystemBrowserUrl).toBe(true);
+    expect(harness.openedExternalUrls).toHaveLength(1);
+    const firstUrl = new URL(harness.openedExternalUrls[0]!);
+    const firstState = firstUrl.searchParams.get('state')!;
+    const firstChallenge = firstUrl.searchParams.get('session_token_code_challenge')!;
 
-    // 2. Mismatched PKCE state must fail without exchanging tokens
-    await harness.invoke(IPC_CHANNELS.START_OAUTH_WINDOW);
-    const secondWin = harness.oauthWindows[1]!;
-    const navOutcomeBad = secondWin.emitNavigate(
-      'npf71b963c1b7b6d119://auth#session_token_code=code-bad&state=wrong-state',
+    // Reopen System Browser while still waiting -> rotates PKCE state and challenge
+    const secondLaunch = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(secondLaunch.auth.pendingSystemBrowserUrl).toBe(true);
+    expect(secondLaunch.auth.errorMessage).toBeNull();
+    expect(harness.openedExternalUrls).toHaveLength(2);
+    const secondUrl = new URL(harness.openedExternalUrls[1]!);
+    const secondState = secondUrl.searchParams.get('state')!;
+    const secondChallenge = secondUrl.searchParams.get('session_token_code_challenge')!;
+    expect(secondState).not.toBe(firstState);
+    expect(secondChallenge).not.toBe(firstChallenge);
+
+    // Callback from the abandoned tab carrying superseded state must be rejected without exchanging tokens
+    harness.triggerOpenUrl(
+      `npf71b963c1b7b6d119://auth#session_token_code=code-stale&state=${encodeURIComponent(firstState)}`,
     );
-    expect(navOutcomeBad.prevented).toBe(true);
     await vi.waitFor(() => {
       expect(runtime!.getState().auth.errorMessage).toMatch(/state mismatch/i);
     });
     expect(runtime!.getState().auth.status).toBe('unauthenticated');
+    expect(runtime!.getState().auth.pendingSystemBrowserUrl).toBe(true);
     expect(mockFetch).not.toHaveBeenCalled();
 
-    // 3. Valid will-navigate completes OAuth flow
-    await harness.invoke(IPC_CHANNELS.START_OAUTH_WINDOW);
-    const thirdWin = harness.oauthWindows[2]!;
-    const validState = new URL(thirdWin.loadedUrls[0]!).searchParams.get('state')!;
-    const navOutcomeGood = thirdWin.emitNavigate(
-      `npf71b963c1b7b6d119://auth#session_token_code=code-ok&state=${encodeURIComponent(validState)}`,
+    // Manual paste carrying superseded state is also rejected while keeping the latest waiting flow active
+    const stalePaste = await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      `npf71b963c1b7b6d119://auth#session_token_code=code-stale-paste&state=${encodeURIComponent(firstState)}`,
     );
-    expect(navOutcomeGood.prevented).toBe(true);
-    expect(thirdWin.closed).toBe(true);
+    expect(stalePaste.auth.status).toBe('unauthenticated');
+    expect(stalePaste.auth.pendingSystemBrowserUrl).toBe(true);
+    expect(stalePaste.auth.errorMessage).toMatch(/state mismatch/i);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // Callback from the active browser tab carrying the latest state completes authentication cleanly
+    harness.triggerOpenUrl(
+      `npf71b963c1b7b6d119://auth#session_token_code=code-fresh&state=${encodeURIComponent(secondState)}`,
+    );
     await vi.waitFor(() => {
       expect(runtime!.getState().auth.status).toBe('authenticated');
     });
+    expect(runtime!.getState().auth.pendingSystemBrowserUrl).toBe(false);
+    expect(runtime!.getState().auth.errorMessage).toBeNull();
+  });
+
+  it('clears waiting state, discards pending PKCE state, and surfaces an error when System Browser launch fails', async () => {
+    const mockFetch = createNintendoMockFetch({ sessionToken: 'sess-after-retry' });
+
+    const harness = createRuntimeTestHarness({
+      fetchImpl: mockFetch,
+      openExternalError: new Error('Unable to launch system browser'),
+    });
+    tempDirsToClean.push(harness.dataDir);
+
+    await createAppRuntime(harness.host, {
+      preloadPath: '/app/preload.cjs',
+      vaultDir: harness.dataDir,
+      fetch: harness.fetchImpl,
+      discordTransport: harness.discordTransport,
+    });
+
+    await acceptZncaOnboarding(harness);
+
+    // 1. Initial browser launch failure resets waiting state and surfaces error
+    const failedLaunch = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(failedLaunch.auth.status).toBe('unauthenticated');
+    expect(failedLaunch.auth.pendingSystemBrowserUrl).toBe(false);
+    expect(failedLaunch.auth.errorMessage).toBe('Unable to launch system browser');
+    expect(harness.openedExternalUrls).toHaveLength(0);
+
+    // Pending PKCE state was discarded, so submitting a redirect URL reports no active sign-in flow
+    const pasteAfterFailure = await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      'npf71b963c1b7b6d119://auth#session_token_code=orphan&state=orphan',
+    );
+    expect(pasteAfterFailure.auth.status).toBe('unauthenticated');
+    expect(pasteAfterFailure.auth.pendingSystemBrowserUrl).toBe(false);
+    expect(pasteAfterFailure.auth.errorMessage).toMatch(/no active watcher account sign-in flow/i);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // 2. Successful launch followed by a failing reopen also clears waiting state and discards prior PKCE state
+    harness.setOpenExternalError(null);
+    const opened = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(opened.auth.pendingSystemBrowserUrl).toBe(true);
+    const priorState = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
+
+    harness.setOpenExternalError(new Error('OS URL handler unavailable'));
+    const failedReopen = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(failedReopen.auth.status).toBe('unauthenticated');
+    expect(failedReopen.auth.pendingSystemBrowserUrl).toBe(false);
+    expect(failedReopen.auth.errorMessage).toBe('OS URL handler unavailable');
+
+    const staleAfterFailedReopen = await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      `npf71b963c1b7b6d119://auth#session_token_code=code-old&state=${encodeURIComponent(priorState)}`,
+    );
+    expect(staleAfterFailedReopen.auth.status).toBe('unauthenticated');
+    expect(staleAfterFailedReopen.auth.errorMessage).toMatch(/no active watcher account sign-in flow/i);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('supports system-browser PKCE fallback and manual npf redirect URL paste', async () => {
@@ -454,6 +530,16 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(badPaste.auth.status).toBe('unauthenticated');
     expect(badPaste.auth.errorMessage).toMatch(/npf71b963c1b7b6d119:\/\/auth/i);
     expect(badPaste.auth.pendingSystemBrowserUrl).toBe(true);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    const mismatchedStatePaste = await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      'npf71b963c1b7b6d119://auth#session_token_code=manual-code-456&state=wrong-state',
+    );
+    expect(mismatchedStatePaste.auth.status).toBe('unauthenticated');
+    expect(mismatchedStatePaste.auth.errorMessage).toMatch(/state mismatch/i);
+    expect(mismatchedStatePaste.auth.pendingSystemBrowserUrl).toBe(true);
+    expect(mockFetch).not.toHaveBeenCalled();
 
     const goodPaste = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
@@ -462,6 +548,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(goodPaste.auth.status).toBe('authenticated');
     expect(goodPaste.auth.pendingSystemBrowserUrl).toBe(false);
     expect(goodPaste.auth.watcherAccount?.country).toBe('GB');
+    expect(fs.existsSync(path.join(harness.dataDir, 'auth-session.vault'))).toBe(true);
   });
 
   it('registers npf71b963c1b7b6d119 protocol and automatically completes system-browser sign-in on OS open-url callback', async () => {
@@ -802,7 +889,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(harness.discordEvents).toEqual([{ type: 'clear' }]);
   });
 
-  it('signs out cleanly: clears Discord activity when connected, deletes vault, and clears OAuth partition', async () => {
+  it('signs out cleanly: clears Discord activity when connected, deletes vault, and clears pending PKCE state without embedded partition cleanup', async () => {
     const mockFetch = createNintendoMockFetch({
       sessionToken: 'sess-signout',
       onFriendsRequest: () =>
@@ -860,12 +947,12 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     const signedOut = await harness.invoke(IPC_CHANNELS.SIGN_OUT);
     expect(signedOut.auth.status).toBe('unauthenticated');
     expect(signedOut.auth.hasSessionToken).toBe(false);
+    expect(signedOut.auth.pendingSystemBrowserUrl).toBe(false);
     expect(signedOut.auth.watcherAccount).toBeNull();
     expect(signedOut.preview.mode).toBe('idle');
     expect(signedOut.preview.outgoingDiscordPayload).toBeNull();
     expect(harness.discordEvents.filter((e) => e.type === 'clear')).toHaveLength(1);
     expect(fs.existsSync(vaultPath)).toBe(false);
-    expect(harness.clearedPartitions).toEqual(['persist:nintendo-auth']);
 
     // Verify restart stays unauthenticated
     const restarted = await createAppRuntime(harness.host, {
@@ -876,11 +963,23 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     });
     expect(restarted!.getState().auth.status).toBe('unauthenticated');
 
-    // Verify Sign Out when Discord is disconnected still clears vault & partition without calling clearActivity
+    // Verify Sign Out while waiting for browser clears pending PKCE state and does not call clearActivity when Discord is disconnected
     harness.setDiscordConnected(false);
-    await harness.invoke(IPC_CHANNELS.SIGN_OUT);
+    const waitingState = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(waitingState.auth.pendingSystemBrowserUrl).toBe(true);
+    const abandonedState = new URL(harness.openedExternalUrls.at(-1)!).searchParams.get('state')!;
+
+    const signedOutWhileWaiting = await harness.invoke(IPC_CHANNELS.SIGN_OUT);
+    expect(signedOutWhileWaiting.auth.status).toBe('unauthenticated');
+    expect(signedOutWhileWaiting.auth.pendingSystemBrowserUrl).toBe(false);
     expect(harness.discordEvents.filter((e) => e.type === 'clear')).toHaveLength(1);
-    expect(harness.clearedPartitions).toEqual(['persist:nintendo-auth', 'persist:nintendo-auth']);
+
+    const latePaste = await harness.invoke(
+      IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
+      `npf71b963c1b7b6d119://auth#session_token_code=late&state=${encodeURIComponent(abandonedState)}`,
+    );
+    expect(latePaste.auth.status).toBe('unauthenticated');
+    expect(latePaste.auth.errorMessage).toMatch(/no active watcher account sign-in flow/i);
   });
 });
 
@@ -1042,9 +1141,10 @@ describe('Coral v4, nxapi-auth, and pre-sign-in consent regressions', () => {
     });
 
     // 1. Pre-sign-in consent gate blocks hosted OAuth until acknowledged
-    const blockedStart = await harness.invoke(IPC_CHANNELS.START_OAUTH_WINDOW);
+    const blockedStart = await harness.invoke(IPC_CHANNELS.OPEN_OAUTH_SYSTEM_BROWSER);
+    expect(blockedStart.auth.pendingSystemBrowserUrl).toBe(false);
     expect(blockedStart.auth.errorMessage).toMatch(/consent|terms|disclosure|nxapi-znca-api/i);
-    expect(harness.oauthWindows).toHaveLength(0);
+    expect(harness.openedExternalUrls).toHaveLength(0);
 
     // 2. Accept consent WITHOUT setting nxapiAuthClientId yet -> OAuth saves session_token, surfaces clear Client ID prompt
     const afterConsent = await harness.invoke(IPC_CHANNELS.SET_ZNCA_CONSENT, true);
