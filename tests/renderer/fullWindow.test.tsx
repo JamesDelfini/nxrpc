@@ -412,4 +412,87 @@ describe('Full Window shell via window.nxrpc seam', () => {
     );
     expect(within(headerActions).getByRole('button', { name: /Poll Now/i })).toBeInTheDocument();
   });
+
+  it('removes NXAPI_AUTH_CLIENT_ID from Settings copy, exposes collapsible nxapi-auth and Discord Application guides with bottom-aligned links, wires Live Preview jump button, and renders unofficial disclaimer footer', async () => {
+    const user = userEvent.setup();
+    installNxrpcBridge(
+      makeAppShellState('live', {
+        nxapiAuthClientId: null,
+        discordClientId: null,
+        onboardingCompleted: true,
+      }),
+    );
+
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    const { container } = render(<App view="full" />);
+
+    expect(await screen.findByRole('heading', { name: 'Activity & System Settings' })).toBeInTheDocument();
+
+    // No NXAPI_AUTH_CLIENT_ID env var mentioned anywhere in rendered UI
+    expect(container.textContent).not.toContain('NXAPI_AUTH_CLIENT_ID');
+    expect(
+      screen.getByText(
+        'Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here.',
+      ),
+    ).toBeInTheDocument();
+
+    // Both collapsible guides exist and are closed by default
+    const nxapiGuideToggle = screen.getByRole('button', {
+      name: /How to get an nxapi-auth Public Client ID/i,
+    });
+    const discordGuideToggle = screen.getByRole('button', {
+      name: /How to get a Custom Discord Application ID/i,
+    });
+    expect(nxapiGuideToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(discordGuideToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: /Open nxapi-auth\.fancy\.org\.uk/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Open Discord Developer Portal/i })).not.toBeInTheDocument();
+
+    // Expand nxapi-auth guide and verify 6-step walkthrough + bottom-aligned action link (not in title bar)
+    await user.click(nxapiGuideToggle);
+    expect(nxapiGuideToggle).toHaveAttribute('aria-expanded', 'true');
+    const nxapiGuideBox = nxapiGuideToggle
+      .closest('.settings-disclosure')
+      ?.querySelector('.guide-box') as HTMLElement;
+    expect(nxapiGuideBox).toBeTruthy();
+    expect(nxapiGuideBox.querySelectorAll('.guide-steps li')).toHaveLength(6);
+    expect(nxapiGuideBox).toHaveTextContent(/ca:gf/);
+    expect(nxapiGuideBox).toHaveTextContent(/ca:er/);
+    expect(nxapiGuideBox).toHaveTextContent(/ca:dr/);
+    expect(nxapiGuideBox).toHaveTextContent(/Public/);
+    const nxapiHead = nxapiGuideBox.querySelector('.guide-box-head') as HTMLElement;
+    const nxapiActions = nxapiGuideBox.querySelector('.guide-box-actions') as HTMLElement;
+    expect(within(nxapiHead).queryByRole('link')).not.toBeInTheDocument();
+    const nxapiLink = within(nxapiActions).getByRole('link', { name: /Open nxapi-auth\.fancy\.org\.uk ↗/i });
+    expect(nxapiLink).toHaveAttribute('href', 'https://nxapi-auth.fancy.org.uk/');
+
+    // Clicking "Set up Custom Discord ID →" inside Live Preview notice expands Discord guide and scrolls
+    const notice = screen.getByTestId('discord-client-id-notice');
+    const jumpBtn = within(notice).getByRole('button', { name: /Set up Custom Discord ID →/i });
+    await user.click(jumpBtn);
+
+    expect(discordGuideToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest' });
+
+    const discordGuideBox = discordGuideToggle
+      .closest('.settings-disclosure')
+      ?.querySelector('.guide-box') as HTMLElement;
+    expect(discordGuideBox).toBeTruthy();
+    expect(discordGuideBox.querySelectorAll('.guide-steps li')).toHaveLength(4);
+    expect(discordGuideBox).toHaveTextContent(/No Bot user or bot token is needed/i);
+    const discordHead = discordGuideBox.querySelector('.guide-box-head') as HTMLElement;
+    const discordActions = discordGuideBox.querySelector('.guide-box-actions') as HTMLElement;
+    expect(within(discordHead).queryByRole('link')).not.toBeInTheDocument();
+    const discordLink = within(discordActions).getByRole('link', {
+      name: /Open Discord Developer Portal ↗/i,
+    });
+    expect(discordLink).toHaveAttribute('href', 'https://discord.com/developers/applications');
+
+    // Unofficial disclaimer footer rendered at bottom of signed-in Full Window
+    expect(screen.getByText(/not affiliated with, endorsed by, or sponsored by Nintendo Co\., Ltd\. or Discord Inc\./i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('totalPlayTime');
+    expect(container.textContent).not.toContain('firstPlayedAt');
+  });
 });

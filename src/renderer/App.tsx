@@ -91,8 +91,9 @@ export function App({ view }: AppProps) {
         void window.nxrpc.setZncaConsentAccepted(accepted).then(applyResolvedState)
       }
       onSetDiscordClientId={(clientId) =>
-        void window.nxrpc.setDiscordClientId(clientId).then(applyResolvedState)
+        window.nxrpc.setDiscordClientId(clientId).then(applyResolvedState)
       }
+      onCompleteOnboarding={() => void window.nxrpc.completeOnboarding().then(applyResolvedState)}
       onSetGracePeriodSec={(seconds) => void window.nxrpc.setGracePeriodSec(seconds).then(applyResolvedState)}
       onRefreshFriends={() => void window.nxrpc.refreshFriendList().then(applyResolvedState)}
       onSelectTargetProfile={(nsaId) =>

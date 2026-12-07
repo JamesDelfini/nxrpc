@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { NXRPC_REPO_URL } from '../shared/constants';
 import type { ActivityToggleSettings, AppShellState } from '../shared/types';
 import { DiscordActivityCard } from './components/DiscordActivityCard';
 import { FriendPickerPanel } from './components/FriendPickerPanel';
 import { GracePeriodSettingsForm } from './components/GracePeriodSettingsForm';
 import { OptionalSettingForm } from './components/OptionalSettingForm';
+import {
+  DiscordAppGuideBox,
+  NxapiAuthGuideBox,
+  UnofficialDisclaimerFooter,
+} from './components/SetupGuides';
 import { ActivityToggleList } from './components/ToggleSwitch';
 import { WatcherOnboardingPanel } from './components/WatcherOnboardingPanel';
 import { getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
@@ -21,7 +26,8 @@ interface FullWindowViewProps {
   onSetFProviderUrl: (url: string | null) => void;
   onSetNxapiAuthClientId: (clientId: string | null) => void;
   onSetZncaConsentAccepted: (accepted: boolean) => void;
-  onSetDiscordClientId: (clientId: string | null) => void;
+  onSetDiscordClientId: (clientId: string | null) => void | Promise<void>;
+  onCompleteOnboarding: () => void;
   onSetGracePeriodSec: (seconds: number) => void;
   onRefreshFriends: () => void;
   onSelectTargetProfile: (nsaId: string) => void;
@@ -40,11 +46,15 @@ export function FullWindowView({
   onSetNxapiAuthClientId,
   onSetZncaConsentAccepted,
   onSetDiscordClientId,
+  onCompleteOnboarding,
   onSetGracePeriodSec,
   onRefreshFriends,
   onSelectTargetProfile,
 }: FullWindowViewProps) {
   const [payloadOpen, setPayloadOpen] = useState(false);
+  const [nxapiGuideOpen, setNxapiGuideOpen] = useState(false);
+  const [discordGuideOpen, setDiscordGuideOpen] = useState(false);
+  const discordSectionRef = useRef<HTMLDivElement | null>(null);
   const {
     platform,
     preview,
@@ -57,12 +67,14 @@ export function FullWindowView({
     fProviderCustomUrl,
     nxapiAuthClientId,
     zncaConsentAccepted,
+    onboardingCompleted,
     discordClientId,
   } = shellState;
   const hasCustomDiscordClientId = Boolean(discordClientId);
   const presentation = getPreviewPresentation(preview, nowMs);
   const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
   const isAuthenticated = auth.status === 'authenticated';
+  const showOnboarding = !isAuthenticated || !onboardingCompleted;
   const activeTargetLabel = target.profile
     ? `${target.profile.name} · ${presentation.presenceLabel} · Synced ${syncedAgo}s ago`
     : target.notFoundOnFriendList
@@ -71,6 +83,16 @@ export function FullWindowView({
         ? `${preview.targetName} · ${presentation.presenceLabel} · Synced ${syncedAgo}s ago`
         : `Select a Target Profile · Synced ${syncedAgo}s ago`;
 
+  const headerSubtitle = showOnboarding
+    ? onboardingCompleted
+      ? 'Watcher Account Re-Authentication'
+      : 'Guided Setup'
+    : activeTargetLabel;
+  const headerDotClass = isAuthenticated
+    ? presentation.dotClass
+    : auth.status === 'transient_error'
+      ? 'warning'
+      : 'idle';
   const isWindows = platform === 'win32';
 
   return (
@@ -80,12 +102,10 @@ export function FullWindowView({
     >
       <header className="fw-header">
         <div className="fw-brand">
-          <span className={`dot ${isAuthenticated ? presentation.dotClass : 'idle'}`} />
+          <span className={`dot ${headerDotClass}`} />
           <div>
             <div className="fw-title">nxrpc</div>
-            <div className="fw-subtitle">
-              {isAuthenticated ? activeTargetLabel : 'Watcher Account Setup'}
-            </div>
+            <div className="fw-subtitle">{headerSubtitle}</div>
           </div>
         </div>
         <div className="fw-header-actions">
@@ -97,7 +117,7 @@ export function FullWindowView({
           >
             GitHub ↗
           </a>
-          {isAuthenticated ? (
+          {!showOnboarding ? (
             <button type="button" className="footer-btn" onClick={onPollNow}>
               ↻ Poll Now
             </button>
@@ -105,22 +125,29 @@ export function FullWindowView({
         </div>
       </header>
 
-      <main className="fw-main">
-        {!isAuthenticated ? (
+      <main className={showOnboarding ? 'fw-main split-mode' : 'fw-main'}>
+        {showOnboarding ? (
           <WatcherOnboardingPanel
+            platform={platform}
             auth={auth}
             pollingPaused={polling.status === 'paused'}
+            onboardingCompleted={onboardingCompleted}
             fProviderCustomUrl={fProviderCustomUrl}
             nxapiAuthClientId={nxapiAuthClientId}
             zncaConsentAccepted={zncaConsentAccepted}
+            discordClientId={discordClientId}
             onOpenOAuthSystemBrowser={onOpenOAuthSystemBrowser}
             onSubmitOAuthRedirectUrl={onSubmitOAuthRedirectUrl}
             onRetryAuthSession={onRetryAuthSession}
+            onSetFProviderUrl={onSetFProviderUrl}
             onSetNxapiAuthClientId={onSetNxapiAuthClientId}
             onSetZncaConsentAccepted={onSetZncaConsentAccepted}
+            onSetDiscordClientId={onSetDiscordClientId}
+            onCompleteOnboarding={onCompleteOnboarding}
           />
         ) : (
-          <section className="fw-panel">
+          <>
+            <section className="fw-panel">
             <div className="fw-panel-head">
               <h2>Live Discord Preview</h2>
             </div>
@@ -134,10 +161,27 @@ export function FullWindowView({
 
             {!hasCustomDiscordClientId ? (
               <div className="fw-alert info fw-discord-tip" data-testid="discord-client-id-notice">
-                Showing as <strong>nxrpc</strong> on Discord by default. Want Discord to display a
-                custom name like <strong>Nintendo Switch</strong> or{' '}
-                <strong>Nintendo Switch 2</strong> instead? Set a Custom Discord Client ID in
-                Settings below.
+                <div className="fw-discord-tip-row">
+                  <span>
+                    Showing as <strong>nxrpc</strong> on Discord by default. Want Discord to display
+                    a custom name like <strong>Nintendo Switch</strong> or{' '}
+                    <strong>Nintendo Switch 2</strong> instead? Set a Custom Discord Client ID in
+                    Settings below.
+                  </span>
+                  <button
+                    type="button"
+                    className="footer-btn fw-discord-jump-btn"
+                    onClick={() => {
+                      setDiscordGuideOpen(true);
+                      discordSectionRef.current?.scrollIntoView?.({
+                        behavior: 'smooth',
+                        block: 'nearest',
+                      });
+                    }}
+                  >
+                    Set up Custom Discord ID →
+                  </button>
+                </div>
               </div>
             ) : null}
 
@@ -166,9 +210,7 @@ export function FullWindowView({
               ) : null}
             </div>
           </section>
-        )}
 
-        {isAuthenticated ? (
           <FriendPickerPanel
             friends={friends}
             target={target}
@@ -179,68 +221,100 @@ export function FullWindowView({
             onRefreshFriends={onRefreshFriends}
             onSelectTargetProfile={onSelectTargetProfile}
           />
-        ) : null}
 
-        <section className="fw-panel">
-          <div className="fw-panel-head">
-            <h2>Activity &amp; System Settings</h2>
-          </div>
-          <ActivityToggleList
-            settings={settings}
-            includeSystemToggles
-            platform={platform}
-            onUpdateSettings={onUpdateSettings}
-          />
-          <OptionalSettingForm
-            inputId="nxapi-auth-client-id"
-            label="nxapi-auth Public Client ID (for hosted nxapi-znca-api)"
-            inputType="text"
-            placeholder="Paste Public Client ID from nxapi-auth.fancy.org.uk"
-            submitLabel="Save nxapi-auth ID"
-            clearLabel="Clear"
-            value={nxapiAuthClientId}
-            activeHint={(val) => `Using nxapi-auth Public Client ID: ${val}`}
-            defaultHint="Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here (or set NXAPI_AUTH_CLIENT_ID)."
-            onSave={onSetNxapiAuthClientId}
-          />
-          <OptionalSettingForm
-            inputId="custom-f-provider-url"
-            label="Custom f-Provider URL (optional self-hosted nxapi-znca-api)"
-            inputType="url"
-            placeholder="https://your-znca-server.example/api/znca"
-            submitLabel="Save Provider URL"
-            value={fProviderCustomUrl}
-            activeHint={(val) => `Using custom f provider: ${val}`}
-            defaultHint="Default: hosted nxapi-znca-api (Coral v4 + nxapi-auth OAuth 2.0)."
-            onSave={onSetFProviderUrl}
-          />
-          <GracePeriodSettingsForm
-            gracePeriodSec={gracePeriodSec}
-            onSaveGracePeriodSec={onSetGracePeriodSec}
-          />
-          <OptionalSettingForm
-            inputId="discord-client-id"
-            label="Custom Discord Client ID (optional)"
-            inputType="text"
-            inputMode="numeric"
-            placeholder="Paste Discord Application ID (e.g. named Nintendo Switch 2)"
-            submitLabel="Save Discord ID"
-            clearLabel="Use Default (nxrpc)"
-            value={discordClientId}
-            activeHint={(val) =>
-              `Using custom Discord Client ID: ${val} (clear to revert to built-in nxrpc)`
-            }
-            defaultHint="Default: built-in nxrpc Discord app. To show a custom name like 'Nintendo Switch' or 'Nintendo Switch 2' instead of nxrpc, create an app at discord.com/developers/applications and paste its Application ID here."
-            onSave={onSetDiscordClientId}
-          />
-          {isAuthenticated && auth.errorMessage ? (
-            <div className="fw-alert error" role="alert">
-              {auth.errorMessage}
+          <section className="fw-panel">
+            <div className="fw-panel-head">
+              <h2>Activity &amp; System Settings</h2>
             </div>
-          ) : null}
-        </section>
+            <ActivityToggleList
+              settings={settings}
+              includeSystemToggles
+              platform={platform}
+              onUpdateSettings={onUpdateSettings}
+            />
+            <OptionalSettingForm
+              inputId="nxapi-auth-client-id"
+              label="nxapi-auth Public Client ID (for hosted nxapi-znca-api)"
+              inputType="text"
+              placeholder="Paste Public Client ID from nxapi-auth.fancy.org.uk"
+              submitLabel="Save nxapi-auth ID"
+              clearLabel="Clear"
+              value={nxapiAuthClientId}
+              activeHint={(val) => `Using nxapi-auth Public Client ID: ${val}`}
+              defaultHint="Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here."
+              onSave={onSetNxapiAuthClientId}
+            />
+            <div className="settings-disclosure">
+              <button
+                type="button"
+                className="settings-disclosure-btn"
+                aria-expanded={nxapiGuideOpen}
+                onClick={() => setNxapiGuideOpen((prev) => !prev)}
+              >
+                <span>How to get an nxapi-auth Public Client ID</span>
+                <span>{nxapiGuideOpen ? '▾' : '▸'}</span>
+              </button>
+              {nxapiGuideOpen ? (
+                <div className="settings-disclosure-body">
+                  <NxapiAuthGuideBox />
+                </div>
+              ) : null}
+            </div>
+            <OptionalSettingForm
+              inputId="custom-f-provider-url"
+              label="Custom f-Provider URL (optional self-hosted nxapi-znca-api)"
+              inputType="url"
+              placeholder="https://your-znca-server.example/api/znca"
+              submitLabel="Save Provider URL"
+              value={fProviderCustomUrl}
+              activeHint={(val) => `Using custom f provider: ${val}`}
+              defaultHint="Default: hosted nxapi-znca-api (Coral v4 + nxapi-auth OAuth 2.0)."
+              onSave={onSetFProviderUrl}
+            />
+            <GracePeriodSettingsForm
+              gracePeriodSec={gracePeriodSec}
+              onSaveGracePeriodSec={onSetGracePeriodSec}
+            />
+            <div ref={discordSectionRef}>
+              <OptionalSettingForm
+                inputId="discord-client-id"
+                label="Custom Discord Client ID (optional)"
+                inputType="text"
+                inputMode="numeric"
+                placeholder="Paste Discord Application ID (e.g. named Nintendo Switch 2)"
+                submitLabel="Save Discord ID"
+                clearLabel="Use Default (nxrpc)"
+                value={discordClientId}
+                activeHint={(val) =>
+                  `Using custom Discord Client ID: ${val} (clear to revert to built-in nxrpc)`
+                }
+                defaultHint="Default: built-in nxrpc Discord app. To show a custom name like 'Nintendo Switch' or 'Nintendo Switch 2' instead of nxrpc, create an app at discord.com/developers/applications and paste its Application ID here."
+                onSave={onSetDiscordClientId}
+              />
+              <div className="settings-disclosure">
+                <button
+                  type="button"
+                  className="settings-disclosure-btn"
+                  aria-expanded={discordGuideOpen}
+                  onClick={() => setDiscordGuideOpen((prev) => !prev)}
+                >
+                  <span>How to get a Custom Discord Application ID</span>
+                  <span>{discordGuideOpen ? '▾' : '▸'}</span>
+                </button>
+                {discordGuideOpen ? (
+                  <div className="settings-disclosure-body">
+                    <DiscordAppGuideBox />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            {auth.errorMessage ? (
+              <div className="fw-alert error" role="alert">
+                {auth.errorMessage}
+              </div>
+            ) : null}
+          </section>
 
-        {isAuthenticated ? (
           <section className="fw-panel">
             <div className="fw-panel-head">
               <h2>Watcher Account</h2>
@@ -263,7 +337,10 @@ export function FullWindowView({
               </button>
             </div>
           </section>
-        ) : null}
+
+          <UnofficialDisclaimerFooter />
+          </>
+        )}
       </main>
     </div>
   );
