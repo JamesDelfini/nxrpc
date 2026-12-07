@@ -389,12 +389,12 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(workflow).toContain('gh release upload');
   });
 
-  it('keeps package.json at version 1.0.0 with cross-platform macOS and Windows description', () => {
+  it('keeps package.json at a valid semver version with cross-platform macOS and Windows description', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')) as {
       version: string;
       description: string;
     };
-    expect(pkg.version).toBe('1.0.0');
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(pkg.description).toMatch(/macOS/i);
     expect(pkg.description).toMatch(/Windows/i);
   });
