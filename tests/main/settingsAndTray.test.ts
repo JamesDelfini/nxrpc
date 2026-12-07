@@ -1,7 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
+import { SettingsStore } from '../../src/main/settingsStore';
 import { resolveWindowsTaskbarDarkTheme } from '../../src/main/windowsTheme';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
 import { createRuntimeTestHarness, encodeCoralTestBinary, handleZncaV4TestRequest, seedAuthenticatedVault } from './helpers/runtimeHarness';
@@ -890,5 +893,39 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     expect(restored.discordClientId).toBe('555666777888999000');
     expect(h2.dockCalls).toEqual([true]);
     expect(h2.loginItemCalls).toEqual([true]);
+  });
+
+  it('defaults onboardingCompleted to false, serializes it only when true, and preserves it across SettingsStore updates', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nxrpc-settings-'));
+    tempDirs.push(dir);
+    const store = new SettingsStore(dir);
+
+    const initial = await store.load();
+    expect(initial.onboardingCompleted).toBe(false);
+
+    // Saving default false omits onboardingCompleted from settings.json
+    await store.update({ showInDock: true });
+    const rawBefore = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')) as Record<string, unknown>;
+    expect(rawBefore).not.toHaveProperty('onboardingCompleted');
+    expect((await store.load()).onboardingCompleted).toBe(false);
+
+    // Updating onboardingCompleted to true serializes and persists it
+    const completed = await store.update({ onboardingCompleted: true });
+    expect(completed.onboardingCompleted).toBe(true);
+    const rawCompleted = JSON.parse(
+      fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(rawCompleted.onboardingCompleted).toBe(true);
+    expect((await store.load()).onboardingCompleted).toBe(true);
+
+    // Unrelated update preserves onboardingCompleted: true
+    await store.update({ showInDock: false });
+    expect((await store.load()).onboardingCompleted).toBe(true);
+
+    // Resetting to false removes the key from settings.json
+    await store.update({ onboardingCompleted: false });
+    const rawReset = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')) as Record<string, unknown>;
+    expect(rawReset).not.toHaveProperty('onboardingCompleted');
+    expect((await store.load()).onboardingCompleted).toBe(false);
   });
 });

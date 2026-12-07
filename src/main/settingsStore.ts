@@ -11,6 +11,7 @@ export interface PersistedAppConfig {
   fProviderCustomUrl: string | null;
   nxapiAuthClientId?: string | null;
   zncaConsentAccepted?: boolean;
+  onboardingCompleted?: boolean;
   targetNsaId: string | null;
   gracePeriodSec: number;
   discordClientId?: string | null;
@@ -88,6 +89,7 @@ export class SettingsStore {
         fProviderCustomUrl: safeNormalizeCustomFProviderUrl(parsed?.fProviderCustomUrl ?? null),
         nxapiAuthClientId: normalizeNxapiAuthClientId(parsed?.nxapiAuthClientId),
         zncaConsentAccepted: asBooleanOrDefault(parsed?.zncaConsentAccepted, false),
+        onboardingCompleted: asBooleanOrDefault(parsed?.onboardingCompleted, false),
         targetNsaId: asNonEmptyStringOrNull(parsed?.targetNsaId),
         gracePeriodSec: normalizeGracePeriodSec(parsed?.gracePeriodSec),
         discordClientId: parsedClientId ?? legacySwitchId ?? legacySwitch2Id,
@@ -101,6 +103,7 @@ export class SettingsStore {
         fProviderCustomUrl: null,
         nxapiAuthClientId: null,
         zncaConsentAccepted: false,
+        onboardingCompleted: false,
         targetNsaId: null,
         gracePeriodSec: DEFAULT_GRACE_PERIOD_SEC,
         discordClientId: null,
@@ -123,6 +126,9 @@ export class SettingsStore {
     }
     if (config.zncaConsentAccepted === true) {
       serialized.zncaConsentAccepted = true;
+    }
+    if (config.onboardingCompleted === true) {
+      serialized.onboardingCompleted = true;
     }
     const gracePeriodSec = normalizeGracePeriodSec(config.gracePeriodSec);
     if (gracePeriodSec !== DEFAULT_GRACE_PERIOD_SEC) {
@@ -163,6 +169,10 @@ export class SettingsStore {
           patch.zncaConsentAccepted !== undefined
             ? Boolean(patch.zncaConsentAccepted)
             : Boolean(current.zncaConsentAccepted),
+        onboardingCompleted:
+          patch.onboardingCompleted !== undefined
+            ? Boolean(patch.onboardingCompleted)
+            : Boolean(current.onboardingCompleted),
         targetNsaId:
           patch.targetNsaId !== undefined ? asNonEmptyStringOrNull(patch.targetNsaId) : current.targetNsaId,
         gracePeriodSec:

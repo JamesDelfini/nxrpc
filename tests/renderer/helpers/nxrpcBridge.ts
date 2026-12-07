@@ -170,6 +170,7 @@ export function makeAppShellState(
     fProviderCustomUrl: null,
     nxapiAuthClientId: null,
     zncaConsentAccepted: false,
+    onboardingCompleted: true,
     discordClientId: null,
     popoverVisible: false,
     fullWindowVisible: true,
@@ -187,6 +188,7 @@ export interface NxrpcBridgeHandlers {
   setFProviderUrl?: (current: AppShellState, url: string | null) => AppShellState;
   setNxapiAuthClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
   setZncaConsentAccepted?: (current: AppShellState, accepted: boolean) => AppShellState;
+  completeOnboarding?: (current: AppShellState) => AppShellState;
   setDiscordClientId?: (current: AppShellState, clientId: string | null) => AppShellState;
   setGracePeriodSec?: (current: AppShellState, seconds: number) => AppShellState;
   refreshFriendList?: (current: AppShellState) => AppShellState;
@@ -261,6 +263,14 @@ export function installNxrpcBridge(
         handlers.setZncaConsentAccepted
           ? handlers.setZncaConsentAccepted(state, accepted)
           : { ...state, zncaConsentAccepted: accepted },
+      );
+      return state;
+    }),
+    completeOnboarding: vi.fn(async () => {
+      publish(
+        handlers.completeOnboarding
+          ? handlers.completeOnboarding(state)
+          : { ...state, onboardingCompleted: true },
       );
       return state;
     }),

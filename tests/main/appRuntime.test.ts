@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRuntime, type AppRuntime } from '../../src/main/appRuntime';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
@@ -90,6 +91,10 @@ describe('createAppRuntime', () => {
     expect(fullEntry!.options.titleBarStyle).toBe('hiddenInset');
     expect(fullEntry!.options.titleBarOverlay).toBeUndefined();
     expect(fullEntry!.options.autoHideMenuBar).toBeUndefined();
+    expect(fullEntry!.options.width).toBe(780);
+    expect(fullEntry!.options.height).toBe(640);
+    expect(fullEntry!.options.minWidth).toBe(640);
+    expect(fullEntry!.options.minHeight).toBe(500);
     expect(runtime.getState().platform).toBe('darwin');
   });
 
@@ -140,6 +145,10 @@ describe('createAppRuntime', () => {
       height: 40,
     });
     expect(fullEntry.options.autoHideMenuBar).toBe(true);
+    expect(fullEntry.options.width).toBe(780);
+    expect(fullEntry.options.height).toBe(640);
+    expect(fullEntry.options.minWidth).toBe(640);
+    expect(fullEntry.options.minHeight).toBe(500);
     expect(harness.dockCalls).toEqual([]);
   });
 
@@ -475,5 +484,117 @@ describe('createAppRuntime', () => {
 
     await harness.invoke(IPC_CHANNELS.QUIT_APP);
     expect(harness.getQuitCount()).toBe(1);
+  });
+
+  it('starts fresh boots with onboardingCompleted: false, completes and broadcasts via IPC, and persists across restart', async () => {
+    const h1 = createRuntimeTestHarness();
+    createdTempDirs.push(h1.dataDir);
+
+    const rt1 = (await createAppRuntime(h1.host, { preloadPath: '/app/preload.cjs' }))!;
+    expect(rt1.getState().onboardingCompleted).toBe(false);
+
+    const completed = await h1.invoke<AppShellState>(IPC_CHANNELS.COMPLETE_ONBOARDING);
+    expect(completed.onboardingCompleted).toBe(true);
+    expect(rt1.getState().onboardingCompleted).toBe(true);
+
+    const fullEntry = h1.createdWindows.find((w) => w.options.kind === 'full')!;
+    const popoverEntry = h1.createdWindows.find((w) => w.options.kind === 'popover')!;
+    expect(fullEntry.win.sentMessages.at(-1)).toEqual({
+      channel: IPC_CHANNELS.SHELL_STATE_CHANGED,
+      payload: expect.objectContaining({ onboardingCompleted: true }),
+    });
+    expect(popoverEntry.win.sentMessages.at(-1)).toEqual({
+      channel: IPC_CHANNELS.SHELL_STATE_CHANGED,
+      payload: expect.objectContaining({ onboardingCompleted: true }),
+    });
+
+    // Idempotent second call
+    const completedAgain = await h1.invoke<AppShellState>(IPC_CHANNELS.COMPLETE_ONBOARDING);
+    expect(completedAgain.onboardingCompleted).toBe(true);
+    rt1.quit();
+
+    // Persists across restart on the same dataDir
+    const h2 = createRuntimeTestHarness({ dataDir: h1.dataDir });
+    const rt2 = (await createAppRuntime(h2.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(rt2);
+    expect(rt2.getState().onboardingCompleted).toBe(true);
+  });
+
+  it('auto-migrates v1.2.0 users on boot when restoring an authenticated Auth Session, saved targetNsaId, or saved discordClientId', async () => {
+    // (a) Restored authenticated Auth Session without onboardingCompleted, targetNsaId, or discordClientId
+    const hAuth = createRuntimeTestHarness();
+    createdTempDirs.push(hAuth.dataDir);
+    seedAuthenticatedVault(hAuth.dataDir);
+
+    const rtAuth = (await createAppRuntime(hAuth.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(rtAuth);
+    expect(rtAuth.getState().auth.status).toBe('authenticated');
+    expect(rtAuth.getState().onboardingCompleted).toBe(true);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(hAuth.dataDir, 'settings.json'), 'utf8')),
+    ).toMatchObject({ onboardingCompleted: true });
+
+    // (b) Saved targetNsaId without authenticated Auth Session
+    const hTarget = createRuntimeTestHarness();
+    createdTempDirs.push(hTarget.dataDir);
+    fs.writeFileSync(
+      path.join(hTarget.dataDir, 'settings.json'),
+      JSON.stringify({ fProviderCustomUrl: null, targetNsaId: 'nsa-existing' }, null, 2),
+      'utf8',
+    );
+
+    const rtTarget = (await createAppRuntime(hTarget.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(rtTarget);
+    expect(rtTarget.getState().auth.status).toBe('unauthenticated');
+    expect(rtTarget.getState().onboardingCompleted).toBe(true);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(hTarget.dataDir, 'settings.json'), 'utf8')),
+    ).toMatchObject({ onboardingCompleted: true, targetNsaId: 'nsa-existing' });
+
+    // (c) Saved discordClientId without authenticated Auth Session or targetNsaId
+    const hDiscord = createRuntimeTestHarness();
+    createdTempDirs.push(hDiscord.dataDir);
+    fs.writeFileSync(
+      path.join(hDiscord.dataDir, 'settings.json'),
+      JSON.stringify(
+        { fProviderCustomUrl: null, targetNsaId: null, discordClientId: '123456789012345678' },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+
+    const rtDiscord = (await createAppRuntime(hDiscord.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(rtDiscord);
+    expect(rtDiscord.getState().auth.status).toBe('unauthenticated');
+    expect(rtDiscord.getState().onboardingCompleted).toBe(true);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(hDiscord.dataDir, 'settings.json'), 'utf8')),
+    ).toMatchObject({ onboardingCompleted: true, discordClientId: '123456789012345678' });
+
+    // (d) Partial Step 1 setup without Auth Session, targetNsaId, or discordClientId does NOT auto-migrate
+    const hPartial = createRuntimeTestHarness();
+    createdTempDirs.push(hPartial.dataDir);
+    fs.writeFileSync(
+      path.join(hPartial.dataDir, 'settings.json'),
+      JSON.stringify(
+        {
+          fProviderCustomUrl: null,
+          targetNsaId: null,
+          zncaConsentAccepted: true,
+          nxapiAuthClientId: 'partial-step1-client',
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+
+    const rtPartial = (await createAppRuntime(hPartial.host, { preloadPath: '/app/preload.cjs' }))!;
+    activeRuntimes.push(rtPartial);
+    expect(rtPartial.getState().onboardingCompleted).toBe(false);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(hPartial.dataDir, 'settings.json'), 'utf8')),
+    ).not.toHaveProperty('onboardingCompleted');
   });
 });

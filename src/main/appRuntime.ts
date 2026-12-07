@@ -138,6 +138,7 @@ export async function createAppRuntime(
   const settingsStore = new SettingsStore(dataDir);
   const playSessionStore = new PlaySessionStore(dataDir);
   const persistedConfig = await settingsStore.load();
+  let onboardingCompleted = Boolean(persistedConfig.onboardingCompleted);
 
   let settings: ActivityToggleSettings = {
     publishRpc: true,
@@ -174,10 +175,10 @@ export async function createAppRuntime(
 
   const fullWindow = host.createWindow({
     kind: 'full',
-    width: 720,
-    height: 560,
-    minWidth: 600,
-    minHeight: 460,
+    width: 780,
+    height: 640,
+    minWidth: 640,
+    minHeight: 500,
     show: false,
     frame: true,
     resizable: true,
@@ -280,6 +281,16 @@ export async function createAppRuntime(
   await discordController.init(persistedConfig.discordClientId ?? null);
   await pollingController.init(persistedConfig);
 
+  if (
+    !onboardingCompleted &&
+    (authController.getSnapshot().auth.status === 'authenticated' ||
+      persistedConfig.targetNsaId !== null ||
+      (persistedConfig.discordClientId ?? null) !== null)
+  ) {
+    onboardingCompleted = true;
+    await settingsStore.update({ onboardingCompleted: true });
+  }
+
   getState = (): AppShellState => {
     const authSnapshot = authController.getSnapshot();
     const pollingSnapshot = pollingController.getSnapshot();
@@ -295,6 +306,7 @@ export async function createAppRuntime(
       fProviderCustomUrl: authSnapshot.fProviderCustomUrl,
       nxapiAuthClientId: authSnapshot.nxapiAuthClientId,
       zncaConsentAccepted: authSnapshot.zncaConsentAccepted,
+      onboardingCompleted,
       discordClientId: discordController.getClientId(),
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
@@ -482,6 +494,13 @@ export async function createAppRuntime(
   host.handleIpc(IPC_CHANNELS.SET_ZNCA_CONSENT, async (_event, accepted) => {
     await authController.setZncaConsentAccepted(Boolean(accepted));
     return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.COMPLETE_ONBOARDING, async () => {
+    if (!onboardingCompleted) {
+      onboardingCompleted = true;
+      await settingsStore.update({ onboardingCompleted: true });
+    }
+    return broadcastState();
   });
   host.handleIpc(IPC_CHANNELS.SET_DISCORD_CLIENT_ID, async (_event, clientId) => {
     await discordController.setClientId(typeof clientId === 'string' ? clientId : null);
