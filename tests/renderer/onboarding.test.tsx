@@ -6,8 +6,8 @@ import { App } from '../../src/renderer/App';
 import type { AppShellState, AuthSessionState } from '../../src/shared/types';
 import { installNxrpcBridge, makeAppShellState } from './helpers/nxrpcBridge';
 
-const SIGN_IN_BTN_LABEL = 'Sign In with Browser (Watcher Account) ↗';
-const REOPEN_BTN_LABEL = 'Reopen Browser (Watcher Account) ↗';
+const SIGN_IN_BTN_LABEL = 'Sign In via Browser';
+const REOPEN_BTN_LABEL = 'Reopen Browser';
 const COMPLETING_BTN_LABEL = 'Completing Sign-In…';
 const MANUAL_FALLBACK_LABEL =
   "Manual Fallback: Paste Redirect URL (if your browser didn't return automatically)";

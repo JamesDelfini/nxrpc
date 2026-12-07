@@ -14,11 +14,11 @@ const ONBOARDING_PHASE_COPY: Record<
   },
   waiting: {
     badgeLabel: 'Waiting for Browser',
-    primaryButtonLabel: 'Reopen Browser (Watcher Account) ↗',
+    primaryButtonLabel: 'Reopen Browser',
   },
   setup: {
     badgeLabel: 'Setup Required',
-    primaryButtonLabel: 'Sign In with Browser (Watcher Account) ↗',
+    primaryButtonLabel: 'Sign In via Browser',
   },
 };
 
