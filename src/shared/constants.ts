@@ -17,5 +17,5 @@ export const NXAPI_ZNCA_CLIENT_VERSION = 'd8fAZDPzwimzQ7c6';
 export const DEFAULT_NSO_VERSION = '3.6.0';
 
 /** Descriptive User-Agent identifying nxrpc cleanly per nxapi-znca-api public API terms. */
-export const NXRPC_USER_AGENT = `nxrpc/1.1.0 (+${NXRPC_REPO_URL})`;
+export const NXRPC_USER_AGENT = `nxrpc/1.2.0 (+${NXRPC_REPO_URL})`;
 
