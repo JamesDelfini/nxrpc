@@ -201,6 +201,27 @@ function quoteInnoSignToolToken(value: string): string {
 }
 
 /**
+ * Resolves the Electron Forge target platform from CLI flags (`--platform` / `-p`),
+ * falling back to the host OS platform when no cross-platform target is specified.
+ */
+export function resolveTargetPlatform(
+  argv: string[] = process.argv,
+  hostPlatform: NodeJS.Platform = process.platform,
+): NodeJS.Platform {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--platform' || arg === '-p') {
+      const next = argv[i + 1]?.trim();
+      if (next) return next as NodeJS.Platform;
+    } else if (arg?.startsWith('--platform=')) {
+      const value = arg.slice('--platform='.length).trim();
+      if (value) return value as NodeJS.Platform;
+    }
+  }
+  return hostPlatform;
+}
+
+/**
  * Returns platform-specific `extraResource` entries so Windows builds bundle `nxrpc.ico`
  * without shipping an unused `.ico` inside macOS `.app` bundles.
  */
@@ -256,7 +277,7 @@ export function resolveWindowsPackagingConfig(
 
 const macSecurity = resolveMacPackagingConfig(process.env);
 const windowsSecurity = resolveWindowsPackagingConfig(process.env);
-const platformExtraResources = resolvePackagerExtraResources(process.platform);
+const platformExtraResources = resolvePackagerExtraResources(resolveTargetPlatform());
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -285,6 +306,19 @@ const config: ForgeConfig = {
     },
     ...macSecurity,
     ...(windowsSecurity.windowsSign ? { windowsSign: windowsSecurity.windowsSign } : {}),
+  },
+  hooks: {
+    prePackage: async (forgeConfig, platform) => {
+      if (!forgeConfig.packagerConfig) {
+        return;
+      }
+      const extraResource = resolvePackagerExtraResources(platform as NodeJS.Platform);
+      if (extraResource) {
+        forgeConfig.packagerConfig.extraResource = extraResource;
+      } else {
+        delete forgeConfig.packagerConfig.extraResource;
+      }
+    },
   },
   makers: [
     new MakerZIP({}, ['darwin', 'win32']),

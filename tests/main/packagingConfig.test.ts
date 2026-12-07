@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import forgeConfig, {
   resolveMacPackagingConfig,
   resolvePackagerExtraResources,
+  resolveTargetPlatform,
   resolveWindowsPackagingConfig,
 } from '../../forge.config';
 import { resolveWindowsWindowIconPath } from '../../src/main/windowIcon';
@@ -205,6 +206,9 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
     expect(forgeConfig.packagerConfig?.icon).toBe(iconBasePath);
     expect(resolvePackagerExtraResources('win32')).toEqual([icoPath]);
     expect(resolvePackagerExtraResources('darwin')).toBeUndefined();
+    expect(resolveTargetPlatform(['node', 'forge', '--platform=win32'], 'darwin')).toBe('win32');
+    expect(resolveTargetPlatform(['node', 'forge', '--platform', 'win32'], 'darwin')).toBe('win32');
+    expect(resolveTargetPlatform(['node', 'forge'], 'darwin')).toBe('darwin');
     expect(forgeConfig.packagerConfig?.extraResource).toEqual(
       process.platform === 'win32' ? [icoPath] : undefined,
     );
