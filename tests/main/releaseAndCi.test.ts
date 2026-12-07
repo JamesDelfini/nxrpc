@@ -389,12 +389,14 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(workflow).toContain('gh release upload');
   });
 
-  it('keeps package.json at a valid semver version with cross-platform macOS and Windows description', () => {
+  it('keeps package.json at a valid semver version aligned with NXRPC_USER_AGENT and cross-platform description', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')) as {
       version: string;
       description: string;
     };
+    const constantsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/shared/constants.ts'), 'utf8');
     expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(constantsSrc).toContain(`nxrpc/${pkg.version}`);
     expect(pkg.description).toMatch(/macOS/i);
     expect(pkg.description).toMatch(/Windows/i);
   });
