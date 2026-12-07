@@ -15,6 +15,10 @@ import {
 
 const tempDirsToClean: string[] = [];
 
+function makeRedirectUrl(code: string, state: string, scheme = 'npf71b963c1b7b6d119'): string {
+  return `${scheme}://auth#session_token_code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
+}
+
 function createNintendoMockFetch(options: {
   sessionToken?: string;
   country?: string;
@@ -97,7 +101,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
 
     const afterManualAttempt = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      'npf71b963c1b7b6d119://auth#session_token_code=blocked&state=blocked',
+      makeRedirectUrl('blocked', 'blocked'),
     );
     expect(afterManualAttempt.auth.status).toBe('vault_unavailable');
     expect(fs.existsSync(path.join(harness.dataDir, 'auth-session.vault'))).toBe(false);
@@ -347,9 +351,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(stateParam.length).toBeGreaterThan(10);
     expect(challengeParam.length).toBeGreaterThan(20);
 
-    harness.triggerOpenUrl(
-      `npf71b963c1b7b6d119://auth#session_token_code=code-redirect-123&state=${encodeURIComponent(stateParam)}`,
-    );
+    harness.triggerOpenUrl(makeRedirectUrl('code-redirect-123', stateParam));
 
     await vi.waitFor(() => {
       expect(runtime!.getState().auth.status).toBe('authenticated');
@@ -418,9 +420,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(secondChallenge).not.toBe(firstChallenge);
 
     // Callback from the abandoned tab carrying superseded state must be rejected without exchanging tokens
-    harness.triggerOpenUrl(
-      `npf71b963c1b7b6d119://auth#session_token_code=code-stale&state=${encodeURIComponent(firstState)}`,
-    );
+    harness.triggerOpenUrl(makeRedirectUrl('code-stale', firstState));
     await vi.waitFor(() => {
       expect(runtime!.getState().auth.errorMessage).toMatch(/state mismatch/i);
     });
@@ -431,7 +431,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     // Manual paste carrying superseded state is also rejected while keeping the latest waiting flow active
     const stalePaste = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-stale-paste&state=${encodeURIComponent(firstState)}`,
+      makeRedirectUrl('code-stale-paste', firstState),
     );
     expect(stalePaste.auth.status).toBe('unauthenticated');
     expect(stalePaste.auth.pendingSystemBrowserUrl).toBe(true);
@@ -439,9 +439,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(mockFetch).not.toHaveBeenCalled();
 
     // Callback from the active browser tab carrying the latest state completes authentication cleanly
-    harness.triggerOpenUrl(
-      `npf71b963c1b7b6d119://auth#session_token_code=code-fresh&state=${encodeURIComponent(secondState)}`,
-    );
+    harness.triggerOpenUrl(makeRedirectUrl('code-fresh', secondState));
     await vi.waitFor(() => {
       expect(runtime!.getState().auth.status).toBe('authenticated');
     });
@@ -477,7 +475,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     // Pending PKCE state was discarded, so submitting a redirect URL reports no active sign-in flow
     const pasteAfterFailure = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      'npf71b963c1b7b6d119://auth#session_token_code=orphan&state=orphan',
+      makeRedirectUrl('orphan', 'orphan'),
     );
     expect(pasteAfterFailure.auth.status).toBe('unauthenticated');
     expect(pasteAfterFailure.auth.pendingSystemBrowserUrl).toBe(false);
@@ -498,7 +496,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
 
     const staleAfterFailedReopen = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-old&state=${encodeURIComponent(priorState)}`,
+      makeRedirectUrl('code-old', priorState),
     );
     expect(staleAfterFailedReopen.auth.status).toBe('unauthenticated');
     expect(staleAfterFailedReopen.auth.errorMessage).toMatch(/no active watcher account sign-in flow/i);
@@ -534,7 +532,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
 
     const mismatchedStatePaste = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      'npf71b963c1b7b6d119://auth#session_token_code=manual-code-456&state=wrong-state',
+      makeRedirectUrl('manual-code-456', 'wrong-state'),
     );
     expect(mismatchedStatePaste.auth.status).toBe('unauthenticated');
     expect(mismatchedStatePaste.auth.errorMessage).toMatch(/state mismatch/i);
@@ -543,7 +541,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
 
     const goodPaste = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=manual-code-456&state=${encodeURIComponent(expectedState)}`,
+      makeRedirectUrl('manual-code-456', expectedState),
     );
     expect(goodPaste.auth.status).toBe('authenticated');
     expect(goodPaste.auth.pendingSystemBrowserUrl).toBe(false);
@@ -580,9 +578,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(runtime!.getState().auth.status).toBe('unauthenticated');
 
     // macOS delivers the Nintendo OAuth callback URL back to nxrpc via open-url
-    harness.triggerOpenUrl(
-      `npf71b963c1b7b6d119://auth#session_token_code=open-url-code-789&state=${encodeURIComponent(expectedState)}`,
-    );
+    harness.triggerOpenUrl(makeRedirectUrl('open-url-code-789', expectedState));
 
     await vi.waitFor(() => {
       expect(runtime!.getState().auth.status).toBe('authenticated');
@@ -591,9 +587,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     expect(runtime!.getState().fullWindowVisible).toBe(true);
 
     // Duplicate/stale open-url after sign-in completes must not clobber authenticated state
-    harness.triggerOpenUrl(
-      `npf71b963c1b7b6d119://auth#session_token_code=stale-code&state=${encodeURIComponent(expectedState)}`,
-    );
+    harness.triggerOpenUrl(makeRedirectUrl('stale-code', expectedState));
     expect(runtime!.getState().auth.status).toBe('authenticated');
     expect(runtime!.getState().auth.errorMessage).toBeNull();
   });
@@ -637,7 +631,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     harness.triggerSecondInstance([
       'C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe',
       '--allow-file-access-from-files',
-      `NPF71B963C1B7B6D119://auth#session_token_code=win-code-123&state=${encodeURIComponent(expectedState)}`,
+      makeRedirectUrl('win-code-123', expectedState, 'NPF71B963C1B7B6D119'),
     ]);
 
     await vi.waitFor(() => {
@@ -654,7 +648,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
       startupArgs: [
         'C:\\Users\\player\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe',
         '--hidden',
-        'npf71b963c1b7b6d119://auth#session_token_code=cold-start-code&state=stale-state',
+        makeRedirectUrl('cold-start-code', 'stale-state'),
       ],
     });
     tempDirsToClean.push(harness.dataDir);
@@ -785,7 +779,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     const st1 = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     const authRes = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-fb&state=${encodeURIComponent(st1)}`,
+      makeRedirectUrl('code-fb', st1),
     );
     expect(authRes.auth.status).toBe('authenticated');
     expect(authRes.auth.activeFProvider).toBe('nxapi-znca-api');
@@ -823,7 +817,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     const st2 = new URL(harness.openedExternalUrls.at(-1)!).searchParams.get('state')!;
     const customAuth = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-cust&state=${encodeURIComponent(st2)}`,
+      makeRedirectUrl('code-cust', st2),
     );
     expect(customAuth.auth.status).toBe('authenticated');
     expect(customAuth.auth.activeFProvider).toBe('custom');
@@ -865,7 +859,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     const stateParam = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     const outageState = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-outage&state=${encodeURIComponent(stateParam)}`,
+      makeRedirectUrl('code-outage', stateParam),
     );
     expect(outageState.auth.status).toBe('transient_error');
     expect(outageState.auth.hasSessionToken).toBe(true);
@@ -936,7 +930,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
     const st = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     const authed = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-so&state=${encodeURIComponent(st)}`,
+      makeRedirectUrl('code-so', st),
     );
     expect(authed.auth.status).toBe('authenticated');
     expect(fs.existsSync(vaultPath)).toBe(true);
@@ -976,7 +970,7 @@ describe('Watcher Account OAuth, f-provider, and safeStorage vault', () => {
 
     const latePaste = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=late&state=${encodeURIComponent(abandonedState)}`,
+      makeRedirectUrl('late', abandonedState),
     );
     expect(latePaste.auth.status).toBe('unauthenticated');
     expect(latePaste.auth.errorMessage).toMatch(/no active watcher account sign-in flow/i);
@@ -1157,7 +1151,7 @@ describe('Coral v4, nxapi-auth, and pre-sign-in consent regressions', () => {
 
     const missingClientRes = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-v4&state=${encodeURIComponent(st)}`,
+      makeRedirectUrl('code-v4', st),
     );
     expect(missingClientRes.auth.hasSessionToken).toBe(true);
     expect(missingClientRes.auth.status).toBe('transient_error');
@@ -1214,7 +1208,7 @@ describe('Coral v4, nxapi-auth, and pre-sign-in consent regressions', () => {
     const st = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     const result = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-9407&state=${encodeURIComponent(st)}`,
+      makeRedirectUrl('code-9407', st),
     );
 
     expect(result.auth.status).toBe('transient_error');
@@ -1291,7 +1285,7 @@ describe('Coral v4, nxapi-auth, and pre-sign-in consent regressions', () => {
     const st = new URL(harness.openedExternalUrls[0]!).searchParams.get('state')!;
     const result = await harness.invoke(
       IPC_CHANNELS.SUBMIT_OAUTH_REDIRECT_URL,
-      `npf71b963c1b7b6d119://auth#session_token_code=code-c1&state=${encodeURIComponent(st)}`,
+      makeRedirectUrl('code-c1', st),
     );
 
     expect(result.auth.status).toBe('authenticated');

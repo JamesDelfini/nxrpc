@@ -2,6 +2,26 @@ import { useState, type FormEvent } from 'react';
 import type { AuthSessionState } from '../../shared/types';
 import { OptionalSettingForm } from './OptionalSettingForm';
 
+type OnboardingPhase = 'signing_in' | 'waiting' | 'setup';
+
+const ONBOARDING_PHASE_COPY: Record<
+  OnboardingPhase,
+  { badgeLabel: string; primaryButtonLabel: string }
+> = {
+  signing_in: {
+    badgeLabel: 'Signing In…',
+    primaryButtonLabel: 'Completing Sign-In…',
+  },
+  waiting: {
+    badgeLabel: 'Waiting for Browser',
+    primaryButtonLabel: 'Reopen Browser (Watcher Account) ↗',
+  },
+  setup: {
+    badgeLabel: 'Setup Required',
+    primaryButtonLabel: 'Sign In with Browser (Watcher Account) ↗',
+  },
+};
+
 interface WatcherOnboardingPanelProps {
   auth: AuthSessionState;
   pollingPaused?: boolean;
@@ -28,22 +48,17 @@ export function WatcherOnboardingPanel({
   onSetZncaConsentAccepted,
 }: WatcherOnboardingPanelProps) {
   const [pastedUrl, setPastedUrl] = useState('');
-  const isSigningIn = auth.status === 'signing_in';
-  const isWaitingForBrowser = auth.pendingSystemBrowserUrl && !isSigningIn;
+  const phase: OnboardingPhase =
+    auth.status === 'signing_in'
+      ? 'signing_in'
+      : auth.pendingSystemBrowserUrl
+        ? 'waiting'
+        : 'setup';
+  const { badgeLabel, primaryButtonLabel } = ONBOARDING_PHASE_COPY[phase];
   const isVaultUnavailable = auth.status === 'vault_unavailable';
   const requiresHostedConsent = fProviderCustomUrl === null;
   const isConsentBlocked = requiresHostedConsent && !zncaConsentAccepted;
   const disableSignInActions = isVaultUnavailable || isConsentBlocked;
-  const badgeLabel = isSigningIn
-    ? 'Signing In…'
-    : isWaitingForBrowser
-      ? 'Waiting for Browser'
-      : 'Setup Required';
-  const primaryButtonLabel = isSigningIn
-    ? 'Completing Sign-In…'
-    : isWaitingForBrowser
-      ? 'Reopen Browser (Watcher Account) ↗'
-      : 'Sign In with Browser (Watcher Account) ↗';
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -157,7 +172,7 @@ export function WatcherOnboardingPanel({
         <button
           type="button"
           className="fw-primary-btn"
-          disabled={isSigningIn || disableSignInActions}
+          disabled={phase === 'signing_in' || disableSignInActions}
           onClick={onOpenOAuthSystemBrowser}
         >
           {primaryButtonLabel}
@@ -169,7 +184,7 @@ export function WatcherOnboardingPanel({
           enable sign-in.
         </div>
       ) : null}
-      {isWaitingForBrowser ? (
+      {phase === 'waiting' ? (
         <div className="fw-alert info" role="status">
           Browser opened — sign in with your Watcher Account and click{' '}
           <strong>Select this account</strong>. nxrpc will finish automatically, or right-click that

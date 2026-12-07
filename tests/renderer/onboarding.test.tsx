@@ -6,6 +6,15 @@ import { App } from '../../src/renderer/App';
 import type { AppShellState, AuthSessionState } from '../../src/shared/types';
 import { installNxrpcBridge, makeAppShellState } from './helpers/nxrpcBridge';
 
+const SIGN_IN_BTN_LABEL = 'Sign In with Browser (Watcher Account) ↗';
+const REOPEN_BTN_LABEL = 'Reopen Browser (Watcher Account) ↗';
+const COMPLETING_BTN_LABEL = 'Completing Sign-In…';
+const MANUAL_FALLBACK_LABEL =
+  "Manual Fallback: Paste Redirect URL (if your browser didn't return automatically)";
+const SETUP_BADGE_LABEL = 'Setup Required';
+const WAITING_BADGE_LABEL = 'Waiting for Browser';
+const SIGNING_IN_BADGE_LABEL = 'Signing In…';
+
 function makeAuthShellState(
   authOverrides: Partial<AuthSessionState> = {},
   shellOverrides: Partial<AppShellState> = {},
@@ -22,6 +31,16 @@ function makeAuthShellState(
       ...authOverrides,
     },
     ...shellOverrides,
+  });
+}
+
+async function publishAuthShellState(
+  publish: (state: AppShellState) => void,
+  authOverrides: Partial<AuthSessionState> = {},
+  shellOverrides: Partial<AppShellState> = {},
+) {
+  await act(async () => {
+    publish(makeAuthShellState(authOverrides, shellOverrides));
   });
 }
 
@@ -74,7 +93,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
       const { container } = render(<App view="full" />);
 
       expect(await screen.findByRole('heading', { name: /Watcher Account Setup/i })).toBeInTheDocument();
-      expect(screen.getByText('Setup Required')).toBeInTheDocument();
+      expect(screen.getByText(SETUP_BADGE_LABEL)).toBeInTheDocument();
       expect(screen.getByText(/free secondary Watcher Account/i)).toBeInTheDocument();
       expect(screen.getByText(/Link it once to a Switch profile/i)).toBeInTheDocument();
       expect(screen.getByText(/Add your Target Profile as a friend/i)).toBeInTheDocument();
@@ -85,9 +104,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
       expect(privacyNotice).toHaveTextContent(/never.*session_token/i);
       expect(privacyNotice).toHaveTextContent(/nxapi-znca-api/i);
 
-      const signInBtn = screen.getByRole('button', {
-        name: 'Sign In with Browser (Watcher Account) ↗',
-      });
+      const signInBtn = screen.getByRole('button', { name: SIGN_IN_BTN_LABEL });
       expect(signInBtn).toHaveClass('fw-primary-btn');
       expect(signInBtn).toBeDisabled();
       expect(screen.queryByRole('button', { name: /Sign In with Watcher Account/i })).not.toBeInTheDocument();
@@ -118,20 +135,16 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
     render(<App view="full" />);
 
-    expect(await screen.findByText('Setup Required')).toBeInTheDocument();
+    expect(await screen.findByText(SETUP_BADGE_LABEL)).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Sign In with Browser (Watcher Account) ↗' }),
-    );
+    await user.click(screen.getByRole('button', { name: SIGN_IN_BTN_LABEL }));
     expect(api.openOAuthSystemBrowser).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByText('Waiting for Browser')).toBeInTheDocument();
-    expect(screen.queryByText('Setup Required')).not.toBeInTheDocument();
+    expect(screen.getByText(WAITING_BADGE_LABEL)).toBeInTheDocument();
+    expect(screen.queryByText(SETUP_BADGE_LABEL)).not.toBeInTheDocument();
 
-    const reopenBtn = screen.getByRole('button', {
-      name: 'Reopen Browser (Watcher Account) ↗',
-    });
+    const reopenBtn = screen.getByRole('button', { name: REOPEN_BTN_LABEL });
     expect(reopenBtn).toHaveClass('fw-primary-btn');
     expect(reopenBtn).toBeEnabled();
 
@@ -147,7 +160,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
     await user.click(reopenBtn);
     expect(api.openOAuthSystemBrowser).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Waiting for Browser')).toBeInTheDocument();
+    expect(screen.getByText(WAITING_BADGE_LABEL)).toBeInTheDocument();
   });
 
   it('disables the primary button as Completing Sign-In…, shows Signing In… badge, and hides the waiting banner during token exchange', async () => {
@@ -160,39 +173,33 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
     render(<App view="full" />);
 
-    expect(await screen.findByText('Waiting for Browser')).toBeInTheDocument();
+    expect(await screen.findByText(WAITING_BADGE_LABEL)).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeInTheDocument();
 
-    await act(async () => {
-      publish(
-        makeAuthShellState(
-          { status: 'signing_in', pendingSystemBrowserUrl: false },
-          { zncaConsentAccepted: true, nxapiAuthClientId: 'test-client' },
-        ),
-      );
-    });
+    await publishAuthShellState(
+      publish,
+      { status: 'signing_in', pendingSystemBrowserUrl: false },
+      { zncaConsentAccepted: true, nxapiAuthClientId: 'test-client' },
+    );
 
-    expect(screen.getByText('Signing In…')).toBeInTheDocument();
-    expect(screen.queryByText('Waiting for Browser')).not.toBeInTheDocument();
+    expect(screen.getByText(SIGNING_IN_BADGE_LABEL)).toBeInTheDocument();
+    expect(screen.queryByText(WAITING_BADGE_LABEL)).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
-    const completingBtn = screen.getByRole('button', { name: 'Completing Sign-In…' });
+    const completingBtn = screen.getByRole('button', { name: COMPLETING_BTN_LABEL });
     expect(completingBtn).toHaveClass('fw-primary-btn');
     expect(completingBtn).toBeDisabled();
 
     // Even if pendingSystemBrowserUrl remained true while signing_in, signing_in takes precedence
-    await act(async () => {
-      publish(
-        makeAuthShellState(
-          { status: 'signing_in', pendingSystemBrowserUrl: true },
-          { zncaConsentAccepted: true, nxapiAuthClientId: 'test-client' },
-        ),
-      );
-    });
+    await publishAuthShellState(
+      publish,
+      { status: 'signing_in', pendingSystemBrowserUrl: true },
+      { zncaConsentAccepted: true, nxapiAuthClientId: 'test-client' },
+    );
 
-    expect(screen.getByText('Signing In…')).toBeInTheDocument();
+    expect(screen.getByText(SIGNING_IN_BADGE_LABEL)).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Completing Sign-In…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: COMPLETING_BTN_LABEL })).toBeDisabled();
   });
 
   it('keeps the relabeled Manual Fallback redirect URL form always visible, preserves waiting state on validation error, and completes sign-in into Live Discord Preview', async () => {
@@ -203,38 +210,29 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
     render(<App view="full" />);
 
-    const urlInput = await screen.findByLabelText(
-      "Manual Fallback: Paste Redirect URL (if your browser didn't return automatically)",
-    );
+    const urlInput = await screen.findByLabelText(MANUAL_FALLBACK_LABEL);
     expect(urlInput).toBeVisible();
     expect(urlInput).toBeEnabled();
 
-    const signInBtn = screen.getByRole('button', {
-      name: 'Sign In with Browser (Watcher Account) ↗',
-    });
+    const signInBtn = screen.getByRole('button', { name: SIGN_IN_BTN_LABEL });
     await user.click(signInBtn);
     expect(api.openOAuthSystemBrowser).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Waiting for Browser')).toBeInTheDocument();
+    expect(screen.getByText(WAITING_BADGE_LABEL)).toBeInTheDocument();
 
     // Validation error while waiting keeps the waiting banner and Reopen Browser button active
-    await act(async () => {
-      publish(
-        makeAuthShellState(
-          {
-            status: 'unauthenticated',
-            pendingSystemBrowserUrl: true,
-            errorMessage: 'OAuth state mismatch. Please paste the redirect URL from the latest sign-in attempt.',
-          },
-          { zncaConsentAccepted: true, nxapiAuthClientId: 'test-client' },
-        ),
-      );
-    });
+    await publishAuthShellState(
+      publish,
+      {
+        status: 'unauthenticated',
+        pendingSystemBrowserUrl: true,
+        errorMessage: 'OAuth state mismatch. Please paste the redirect URL from the latest sign-in attempt.',
+      },
+      { zncaConsentAccepted: true, nxapiAuthClientId: 'test-client' },
+    );
     expect(screen.getByRole('alert')).toHaveTextContent(/OAuth state mismatch/i);
-    expect(screen.getByText('Waiting for Browser')).toBeInTheDocument();
+    expect(screen.getByText(WAITING_BADGE_LABEL)).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Reopen Browser (Watcher Account) ↗' }),
-    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: REOPEN_BTN_LABEL })).toBeEnabled();
 
     await user.type(urlInput, 'npf71b963c1b7b6d119://auth#session_token_code=code-1&state=state-1');
     await user.click(screen.getByRole('button', { name: /Complete Sign-In/i }));
@@ -257,9 +255,7 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
 
     expect(api.setFProviderUrl).toHaveBeenCalledWith('https://znca.myserver.test/api/znca/f');
     expect(await screen.findByText(/Using custom f provider/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Sign In with Browser (Watcher Account) ↗' }),
-    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: SIGN_IN_BTN_LABEL })).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: /Use Default/i }));
     expect(api.setFProviderUrl).toHaveBeenCalledWith(null);
@@ -284,24 +280,18 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
     expect(reauthAlert).toBeInTheDocument();
     expect(screen.getByText(/Keychain decryption failed/i)).toBeInTheDocument();
 
-    const reauthSignInBtn = screen.getByRole('button', {
-      name: 'Sign In with Browser (Watcher Account) ↗',
-    });
+    const reauthSignInBtn = screen.getByRole('button', { name: SIGN_IN_BTN_LABEL });
     expect(
       reauthAlert.compareDocumentPosition(reauthSignInBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await user.click(reauthSignInBtn);
     expect(api.openOAuthSystemBrowser).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Waiting for Browser')).toBeInTheDocument();
+    expect(screen.getByText(WAITING_BADGE_LABEL)).toBeInTheDocument();
 
-    await act(async () => {
-      publish(
-        makeAuthShellState({
-          status: 'transient_error',
-          hasSessionToken: true,
-          errorMessage: 'All f-token providers failed. Your session_token is preserved — retry later.',
-        }),
-      );
+    await publishAuthShellState(publish, {
+      status: 'transient_error',
+      hasSessionToken: true,
+      errorMessage: 'All f-token providers failed. Your session_token is preserved — retry later.',
     });
 
     expect(await screen.findByText(/session_token is preserved/i)).toBeInTheDocument();
@@ -309,26 +299,17 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
     expect(api.retryAuthSession).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('heading', { name: /Live Discord Preview/i })).toBeInTheDocument();
 
-    await act(async () => {
-      publish(
-        makeAuthShellState(
-          {
-            status: 'vault_unavailable',
-            errorMessage: 'macOS Keychain encryption is unavailable. Refusing plaintext credential storage.',
-          },
-          { zncaConsentAccepted: true },
-        ),
-      );
-    });
+    await publishAuthShellState(
+      publish,
+      {
+        status: 'vault_unavailable',
+        errorMessage: 'macOS Keychain encryption is unavailable. Refusing plaintext credential storage.',
+      },
+      { zncaConsentAccepted: true },
+    );
     expect(await screen.findByText(/Refusing plaintext credential storage/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Sign In with Browser (Watcher Account) ↗' }),
-    ).toBeDisabled();
-    expect(
-      screen.getByLabelText(
-        "Manual Fallback: Paste Redirect URL (if your browser didn't return automatically)",
-      ),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: SIGN_IN_BTN_LABEL })).toBeDisabled();
+    expect(screen.getByLabelText(MANUAL_FALLBACK_LABEL)).toBeDisabled();
     expect(screen.getByRole('button', { name: /Complete Sign-In/i })).toBeDisabled();
   });
 
@@ -349,10 +330,8 @@ describe('Full Window Onboarding & Watcher Account Auth Session via window.nxrpc
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     expect(api.signOut).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('heading', { name: /Watcher Account Setup/i })).toBeInTheDocument();
-    expect(screen.getByText('Setup Required')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Sign In with Browser (Watcher Account) ↗' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText(SETUP_BADGE_LABEL)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SIGN_IN_BTN_LABEL })).toBeInTheDocument();
 
     cleanup();
     const reauthBridge = installOnboardingBridge(
