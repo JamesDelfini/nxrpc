@@ -53,28 +53,33 @@ Because embedding an Android runtime/emulator inside a lightweight desktop compa
 | `nxapi-auth` Bearer & refresh tokens | `nxapi-auth.fancy.org.uk` → `nxapi-znca-api.fancy.org.uk` | **Memory-only** — never written to `settings.json` or `auth-session.vault`. |
 | `nxapi-auth` Client ID & optional Custom Discord Client ID | User-entered settings (`discordClientId` overrides the built-in public `nxrpc` Discord app) | Non-secret IDs saved locally in `settings.json`. |
 
-Before `nxrpc` ever contacts hosted `nxapi-znca-api`, the onboarding screen presents the [`nxapi-znca-api` Public API Terms](https://github.com/samuelthomas2774/nxapi-znca-api/blob/main/docs/public-api-terms.md) and requires explicit consent.
+Before `nxrpc` ever contacts hosted `nxapi-znca-api`, the onboarding screen presents the [`nxapi-znca-api` Public API Terms](https://github.com/samuelthomas2774/nxapi-znca-api/blob/docs/docs/public-api-terms.md) and requires explicit consent.
 
 ---
 
 ## 4. Setting Up Client IDs
 
-Configure these once in the app UI (persisted locally in `settings.json`):
+Configure these once in the in-app Guided Setup wizard or **Activity & System Settings** (non-secret IDs are persisted locally in `settings.json`):
 
 ### A. `nxapi-auth` Public Client ID (for hosted `nxapi-znca-api`)
-1. Visit [`https://nxapi-auth.fancy.org.uk/`](https://nxapi-auth.fancy.org.uk/) and create an OAuth 2.0 client:
-   - **Client type:** `Public` (no client secret needed)
-   - **Scopes:** `ca:gf`, `ca:er`, `ca:dr`
-2. Copy the generated **Client ID** and paste it into **Watcher Account Setup** (or **Activity & System Settings → nxapi-auth Public Client ID**), or export `NXAPI_AUTH_CLIENT_ID` in your shell environment.
+1. Open [`https://nxapi-auth.fancy.org.uk/`](https://nxapi-auth.fancy.org.uk/) and choose **Sign in or register with Discord**.
+2. Review the Discord permissions and click **Authorize** to return to the Nintendo Switch authentication server.
+3. Go to **Settings → API Access**, click **Manage**, and create a new OAuth client.
+4. Select **`Public`** as the client type — no client secret needed.
+5. Under **Scope → `nxapi-znca-api`**, check **`f-generation`** (`ca:gf`), **`Request encryption`** (`ca:er`), and **`Response decryption`** (`ca:dr`), then click **Save**.
+6. Copy the generated **Client ID** from the top of the page and paste it into **Guided Setup Step 1** or **Activity & System Settings → nxapi-auth Public Client ID**.
+
+> *Advanced / developer note: You can also supply the Public Client ID via the `NXAPI_AUTH_CLIENT_ID` environment variable.*
 
 ### B. Custom Discord Client ID (Optional)
 Discord locks the bold top title of every Rich Presence card to the **Application Name** registered in the Discord Developer Portal (local RPC IPC cannot override it dynamically).
 
-- By default, `nxrpc` connects using the built-in public **`nxrpc`** Discord Application ID so Rich Presence works immediately out of the box.
+- By default, `nxrpc` connects using the built-in public **`nxrpc`** **Discord Application** ID so Rich Presence works immediately out of the box.
 - To display a custom name such as **`Nintendo Switch`** or **`Nintendo Switch 2`** instead of `nxrpc`:
-  1. Go to the [Discord Developer Portal](https://discord.com/developers/applications).
-  2. Create an application with the exact name you want shown (for example **`Nintendo Switch`** or **`Nintendo Switch 2`**).
-  3. Copy its **Application ID** into **Activity & System Settings → Custom Discord Client ID (optional)** (click **Use Default (nxrpc)** anytime to revert).
+  1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and click **New Application**.
+  2. Create a **Discord Application** named what you want shown on Discord (for example **`Nintendo Switch`** or **`Nintendo Switch 2`**). *No Bot user or bot token is needed — Rich Presence only uses the Application Name and Application ID.*
+  3. In **General Information**, copy the **Application ID**.
+  4. Paste the **Application ID** into **Guided Setup Step 3** or **Activity & System Settings → Custom Discord Client ID (optional)** (click **Use Default (nxrpc)** anytime to revert).
 
 ---
 
