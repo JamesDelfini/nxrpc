@@ -136,13 +136,13 @@ describe('Two-Column Guided Onboarding Wizard & Auth Session via window.nxrpc se
       expect(privacyNotice).toHaveTextContent(/short-lived JWT/i);
       expect(privacyNotice).toHaveTextContent(/Coral/i);
       expect(privacyNotice).toHaveTextContent(/never.*session_token/i);
-      const termsLinks = within(privacyNotice)
-        .getAllByRole('link')
-        .filter((link) => link.getAttribute('href')?.includes('public-api-terms.md'));
-      expect(termsLinks.length).toBeGreaterThanOrEqual(2);
-      for (const link of termsLinks) {
-        expect(link).toHaveAttribute('href', FIXED_PUBLIC_API_TERMS_URL);
-      }
+      expect(within(privacyNotice).getByRole('link', { name: 'nxapi-znca-api' })).toHaveAttribute(
+        'href',
+        'https://github.com/samuelthomas2774/nxapi-znca-api',
+      );
+      expect(
+        within(privacyNotice).getByRole('link', { name: 'nxapi-znca-api Public API Terms' }),
+      ).toHaveAttribute('href', FIXED_PUBLIC_API_TERMS_URL);
 
       // Guide box: 6 steps and bottom-aligned link (not in title bar)
       const guideBox = container.querySelector('.guide-box') as HTMLElement;

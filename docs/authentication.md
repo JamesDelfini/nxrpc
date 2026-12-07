@@ -86,6 +86,6 @@ Discord locks the bold top title of every Rich Presence card to the **Applicatio
 ## 5. Using a Self-Hosted `Attestation Provider`
 
 If you run your own Coral v4-compatible `nxapi-znca-api` server:
-1. Open **Activity & System Settings → Custom f-Provider URL** and enter your server base URL (e.g. `https://your-znca-server.example/api/znca`).
+1. During **Guided Setup Step 1**, click **Using a self-hosted Attestation Provider?** (or later open **Activity & System Settings → Custom f-Provider URL**) and enter your server base URL (e.g. `https://your-znca-server.example/api/znca`).
 2. Hosted `nxapi-znca-api` consent is automatically waived.
 3. If your server returns HTTP `404` on `/.well-known/oauth-protected-resource`, `nxrpc` automatically skips `nxapi-auth` Bearer authorization.

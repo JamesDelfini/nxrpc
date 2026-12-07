@@ -5,6 +5,7 @@ import {
   DiscordAppGuideBox,
   NXAPI_AUTH_URL,
   NXAPI_PUBLIC_API_TERMS_URL,
+  NXAPI_ZNCA_REPO_URL,
   NxapiAuthGuideBox,
   UnofficialDisclaimerFooter,
 } from './SetupGuides';
@@ -244,7 +245,7 @@ function Step1ApiAccess({
             <strong>nxapi-znca-api Attestation &amp; Encryption Disclosure</strong>
             <p>
               Nintendo Switch Online (Coral v4) signing and binary encryption use hosted{' '}
-              <a href={NXAPI_PUBLIC_API_TERMS_URL} target="_blank" rel="noreferrer">
+              <a href={NXAPI_ZNCA_REPO_URL} target="_blank" rel="noreferrer">
                 nxapi-znca-api
               </a>{' '}
               with free OAuth 2.0 authorization via{' '}

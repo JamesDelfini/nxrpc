@@ -1,5 +1,6 @@
 import { NXRPC_REPO_URL } from '../../shared/constants';
 
+export const NXAPI_ZNCA_REPO_URL = 'https://github.com/samuelthomas2774/nxapi-znca-api';
 export const NXAPI_PUBLIC_API_TERMS_URL =
   'https://github.com/samuelthomas2774/nxapi-znca-api/blob/docs/docs/public-api-terms.md';
 export const NXAPI_AUTH_URL = 'https://nxapi-auth.fancy.org.uk/';
