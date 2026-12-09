@@ -1,14 +1,85 @@
 # nxrpc
 
-A lightweight, local-first macOS and Windows 11 desktop companion that observes a Nintendo Switch or Nintendo Switch 2 profile's live gameplay presence via a free secondary **Watcher Account** and mirrors sanitized activity to **Discord Rich Presence**.
+A lightweight, local-first **macOS** and **Windows 11** desktop companion that displays your **Nintendo Switch** or **Nintendo Switch 2** live gameplay on **Discord Rich Presence** — using a free secondary **Watcher Account** so your main Nintendo Account credentials never touch the app.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/JamesDelfini/nxrpc?label=Download&color=3b6df6)](https://github.com/JamesDelfini/nxrpc/releases/latest)
+
+<p align="center">
+  <img src="./docs/images/live-dashboard.png" alt="nxrpc Live Discord Preview, Target Profile, and Settings" width="500" />
+</p>
+
+---
+
+## Easy Setup Guide
+
+Getting started takes **about 3 minutes** — no terminal commands, no config files, and no Discord bot tokens. `nxrpc` walks you through everything with an interactive **Guided Setup** right inside the app.
+
+### 1. Download & Open `nxrpc`
+
+Grab the latest prebuilt release from [**GitHub Releases**](https://github.com/JamesDelfini/nxrpc/releases/latest) (each release includes a unified `SHA256SUMS.txt`).
+
+#### macOS (Apple Silicon)
+1. Download the **`.dmg` installer** (or `.zip` archive).
+2. Open the `.dmg` and drag **`nxrpc.app`** into your **Applications** folder.
+3. Launch **`nxrpc`** from Applications.
+
+> **First-launch macOS Gatekeeper note ("Open Anyway"):**
+> Because `nxrpc` community builds are not Apple-notarized, macOS will show a security prompt (*"nxrpc cannot be opened"* / *"Apple could not verify"* ) the **first time** you open it. To allow it once:
+> 1. Click **Done** (or **Cancel**) on the prompt.
+> 2. Open **System Settings → Privacy & Security**, scroll down to the **Security** section, and click **Open Anyway** next to `nxrpc`.
+> 3. Confirm with **Open Anyway** (or right-click `nxrpc.app` → **Open**). You only need to do this once.
+
+#### Windows 11 (`x64` & `arm64`)
+- **Recommended — Inno Setup Installer (`nxrpc-<version>-<arch>-setup.exe`):** Double-click to install per-user under `%LocalAppData%\Programs\nxrpc` with **no Administrator UAC prompt**, optional **Start Menu** and **Desktop** shortcuts, automatic `npf71b963c1b7b6d119://` sign-in callback registration, and clean uninstall.
+- **Portable Archive (`nxrpc-win32-<arch>-<version>.zip`):** Zero-install option — extract anywhere and run `nxrpc.exe`.
+
+> **First-launch Windows SmartScreen note ("Run anyway"):**
+> Unsigned Windows builds may trigger Windows Defender SmartScreen (*"Windows protected your PC"*). Click **More info → Run anyway** to continue. You only need to do this once.
+
+---
+
+### 2. Follow the In-App Guided Setup
+
+On first launch, `nxrpc` opens a built-in **3-step Guided Setup** with clickable links and inline instructions at every step:
+
+<p align="center">
+  <img src="./docs/images/guided-setup.png" alt="nxrpc Guided Setup Wizard" width="640" />
+</p>
+
+1. **Step 1 — `nxapi-auth` API Access (Required, ~1 min):**
+   - Review and accept the [`nxapi-znca-api`](https://github.com/samuelthomas2774/nxapi-znca-api) disclosure (or toggle the self-hosted `Attestation Provider` option if you run your own).
+   - Click **Open nxapi-auth.fancy.org.uk** inside the app, choose **Sign in or register with Discord**, click **Authorize**, and go to **Settings → API Access → Manage**.
+   - Create a free **`Public`** OAuth client (no client secret needed), check **`f-generation`** (`ca:gf`), **`Request encryption`** (`ca:er`), and **`Response decryption`** (`ca:dr`) under **Scope → `nxapi-znca-api`**, and click **Save**.
+   - Paste the generated **Client ID** into Step 1 and click **Save & Continue**.
+
+2. **Step 2 — Secondary `Watcher Account` Sign-In (Required, ~1 min):**
+   - **One-time Nintendo Switch / Switch 2 prep** *(no NSO subscription needed)*:
+     1. Create a free secondary Nintendo Account (**Watcher Account** — never sign in with your main Nintendo Account).
+     2. On your Switch or Switch 2, keep your main profile untouched, add a second local user (**System Settings → Users → Add User → Create New User**), and link it once to your **Watcher Account**.
+     3. Send a friend request between your **Watcher Account** and your main profile (**Target Profile**) and accept it.
+     4. On your main profile, set **User Settings → Friend Settings → Display Online Status to → All Friends** (or **Best Friends** if you star the Watcher Account).
+   - Click **Sign In via Browser**, sign in as your **Watcher Account**, and click **Select this account**. Your browser redirects straight back into `nxrpc` (a manual Redirect URL fallback is also built right below the button if needed).
+
+3. **Step 3 — Custom Discord Display Name (Optional — Skip in 1 Click):**
+   - `nxrpc` works **out of the box** using the built-in public **`nxrpc`** **Discord Application** — click **Skip — Use Default (`nxrpc`)** to finish right away.
+   - Want Discord to display a custom title like **`Nintendo Switch`** or **`Nintendo Switch 2`** instead? Create a **Discord Application** at [`discord.com/developers/applications`](https://discord.com/developers/applications) (**New Application** — *no Bot user or bot token needed*), copy its **Application ID** from **General Information**, and paste it into Step 3 (or anytime later under **Activity & System Settings**).
+
+---
+
+### 3. Pick Your `Target Profile` & Play
+
+1. In the **Target Profile** card, click your main Nintendo Switch / Switch 2 profile from your Watcher Account's friend list.
+2. Make sure the **Discord Desktop** app is running.
+3. Launch any game on your Switch or Switch 2 — your game cover art, title, and live elapsed play timer will appear on Discord automatically!
+
+> **Tip:** Both setup guides remain available anytime inside **Activity & System Settings** if you ever want to switch to a custom Discord Application name or update your `nxapi-auth` Client ID.
 
 ---
 
 ## Features
 
-- **Out-of-the-Box Discord Rich Presence (with Optional Custom App Name):** Connects immediately using the built-in public **`nxrpc`** Discord Application ID so live gameplay shows up right away, with a single optional **Custom Discord Client ID** field if you want Discord to display a custom name like **`Nintendo Switch`** or **`Nintendo Switch 2`** instead of `nxrpc`.
+- **Out-of-the-Box Discord Rich Presence (with Optional Custom App Name):** Connects immediately using the built-in public **`nxrpc`** Discord Application ID, with an optional **Custom Discord Client ID** field if you want Discord to show **`Nintendo Switch`** or **`Nintendo Switch 2`**.
 - **Single-Player & Online Titles:** Detects both local single-player games (`ONLINE` + active game) and online multiplayer sessions (`PLAYING`), displaying the game cover art, title, optional `sysDescription`, local elapsed timer, and an optional `"Get nxrpc"` GitHub button.
 - **Play Session & Configurable Grace Period:** Tracks continuous elapsed play time locally and holds your `Play Session` across brief Wi-Fi drops or short console sleep breaks (default `180s`, configurable in Settings).
 - **Privacy & Security First:**
@@ -22,21 +93,6 @@ A lightweight, local-first macOS and Windows 11 desktop companion that observes 
 
 ---
 
-## Installing Prebuilt Releases
-
-Download the latest release from GitHub Releases (each release ships with a unified `SHA256SUMS.txt`):
-
-### macOS
-- **`.dmg` installer** or **`.zip` archive** (`arm64`)
-- **macOS Gatekeeper note:** Unsigned or ad-hoc builds may require right-click → **Open** (or **System Settings → Privacy & Security → Open Anyway**) on first launch.
-
-### Windows 11 (`x64` & `arm64`)
-- **Inno Setup Wizard (`nxrpc-<version>-<arch>-setup.exe`):** Recommended. Installs per-user under `%LocalAppData%\Programs\nxrpc` without Administrator UAC elevation, lets you toggle **Start Menu** and **Desktop** shortcuts (both checked by default) plus an optional **Launch nxrpc** finish checkbox, registers the `npf71b963c1b7b6d119://` OAuth callback scheme, and cleanly removes shortcuts, protocol keys, and startup entries on uninstall.
-- **Portable Archive (`nxrpc-win32-<arch>-<version>.zip`):** Zero-install portable distribution — extract anywhere and run `nxrpc.exe`.
-- **Windows SmartScreen note:** Unsigned Windows installers and portable builds may trigger Windows Defender SmartScreen (*"Windows protected your PC"*). Click **More info → Run anyway** to continue.
-
----
-
 ## How Authentication Works
 
 Nintendo's Coral v4 API requires client attestation (`f` token) and binary request/response encryption. Read [**docs/authentication.md**](./docs/authentication.md) for the full breakdown of:
@@ -46,69 +102,22 @@ Nintendo's Coral v4 API requires client attestation (`f` token) and binary reque
 
 ---
 
-## Quick Start
+## Building from Source (Developers)
 
-### 1. One-Time Switch / Switch 2 Prep
-1. Create a free secondary Nintendo Account (**Watcher Account** — no NSO membership needed).
-2. On your Switch or Switch 2, keep your main profile untouched and add a second local user (**System Settings → Users → Add User → Create New User**), then link it once to your **Watcher Account**.
-3. Send a friend request between your **Watcher Account** and your main profile (**Target Profile**) and accept it.
-4. On your main profile, set **User Settings → Friend Settings → Display Online Status to → All Friends** (or **Best Friends** if you star the Watcher Account).
-
-### 2. Configure Public Client IDs (In-App Settings)
-Follow the in-app **Guided Setup** wizard on first launch (or update anytime in **Activity & System Settings**; non-secret IDs are saved locally in `settings.json`):
-1. **`nxapi-auth` Public Client ID:** Open [`https://nxapi-auth.fancy.org.uk/`](https://nxapi-auth.fancy.org.uk/), choose **Sign in or register with Discord**, click **Authorize**, go to **Settings → API Access → Manage**, create a **`Public`** OAuth client (no client secret needed), check **`f-generation`** (`ca:gf`), **`Request encryption`** (`ca:er`), and **`Response decryption`** (`ca:dr`) under **Scope → `nxapi-znca-api`**, click **Save**, and paste the generated **Client ID** into **Guided Setup Step 1** or **Activity & System Settings → nxapi-auth Public Client ID** (or configure a self-hosted `Attestation Provider` URL).
-2. **Custom Discord Client ID (optional):** `nxrpc` works out of the box using the built-in public **`nxrpc`** **Discord Application**. If you want Discord to show a custom name like **`Nintendo Switch`** or **`Nintendo Switch 2`** instead of `nxrpc`, create a **Discord Application** at [`https://discord.com/developers/applications`](https://discord.com/developers/applications) (**New Application** — *no Bot user or bot token is needed*, Rich Presence only uses the Application Name and Application ID), copy its **Application ID** from **General Information**, and paste it into **Guided Setup Step 3** or **Activity & System Settings → Custom Discord Client ID (optional)**.
-
-### 3. Run Locally or Package (macOS & Windows 11)
-
-Requires **Node.js 22+** (or 20+) on **macOS** or **Windows 11 (`x64` / `arm64`)**.
-
-On Windows, install **Inno Setup 6** before building `-setup.exe` installers:
-
-```powershell
-winget install JRSoftware.InnoSetup
-```
-
-Install dependencies and launch in development mode:
+Want to run `nxrpc` in development mode, run the test/smoke suites, or package macOS and Windows 11 installers yourself?
 
 ```bash
 npm install
 npm start
 ```
 
-Run typechecking, automated tests, or packaged smoke verification:
-
-```bash
-npm run typecheck
-npm test
-npm run package
-npm run smoke
-```
-
-Build distributables (output in `out/make/` — `.dmg` + `.zip` on macOS, Inno Setup `-setup.exe` + portable `.zip` on Windows):
-
-```bash
-npm run make
-```
-
-Prepare a local verified release (`SHA256SUMS.txt` and cross-platform `RELEASE_NOTES.md`, never auto-pushes):
-
-```bash
-npm run release
-# On Windows, optionally build both x64 and arm64 locally:
-node scripts/release.mjs --arch=x64,arm64
-```
-
-### Local Windows 11 VM Verification (e.g. VMware Fusion ARM64)
-1. Install Node.js 22+ and Inno Setup (`winget install JRSoftware.InnoSetup`) inside the Windows 11 VM.
-2. Run `npm install`, `npm run typecheck`, `npm test`, and `npm start` to verify dev startup, dark integrated title bar, theme-aware tray icon, taskbar-aware popover, system-browser `npf71b963c1b7b6d119://` OAuth redirect, and Discord Desktop IPC.
-3. Run `npm run package && npm run smoke` to verify the packaged `.exe` sandbox, non-template tray icon, hidden **Show in Dock** setting, and single-instance lock.
-4. Run `npm run make` (or `npm run release`) and test the generated `-setup.exe` wizard (Start Menu & Desktop shortcut toggles, Finish-page launch, **Launch at Login** `--hidden` startup, uninstall cleanup) alongside the portable `.zip`.
+See [**docs/development.md**](./docs/development.md) for the full developer guide, including prerequisites (**Node.js 22+** and **Inno Setup 6** on Windows), `typecheck`, `test`, `package`, `smoke`, `make`, `release`, and Windows 11 VM verification steps.
 
 ---
 
 ## Architecture & Domain Docs
 
+- [docs/development.md](./docs/development.md) — Local development, testing, packaging, and release workflow
 - [docs/authentication.md](./docs/authentication.md) — Authentication, Coral v4 attestation, privacy boundaries, and self-hosting
 - [GLOSSARY.md](./GLOSSARY.md) — Canonical domain terminology
 - [docs/adr/0001-watcher-account-observation.md](./docs/adr/0001-watcher-account-observation.md) — Secondary `Watcher Account` observation & playtime stripping

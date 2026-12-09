@@ -117,9 +117,16 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(notes).toContain('nxrpc-win32-x64-1.0.0.zip');
     expect(notes).toContain('nxrpc-win32-arm64-1.0.0.zip');
     expect(notes).toContain('Gatekeeper');
+    expect(notes).toContain('Open Anyway');
     expect(notes).toContain('SmartScreen');
+    expect(notes).toContain('Run anyway');
+    expect(notes).toContain('## Easy Setup Guide');
     expect(notes).toContain('Watcher Account');
     expect(notes).toContain('Target Profile');
+    expect(notes).toContain('README.md#easy-setup-guide');
+    expect(notes).toContain('docs/images/guided-setup.png');
+    expect(notes).toContain('docs/images/live-dashboard.png');
+    expect(notes).not.toContain('Discord Application IDs for **Nintendo Switch** and **Nintendo Switch 2**');
   });
 
   it('validates packaged Windows x64/arm64 bundles, rejects duplicate filenames, and enforces required CI platforms', () => {
