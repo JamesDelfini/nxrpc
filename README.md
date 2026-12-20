@@ -49,7 +49,7 @@ On first launch, `nxrpc` opens a built-in **3-step Guided Setup** with clickable
 
 1. **Step 1 — `nxapi-auth` API Access (Required, ~1 min):**
    - Review and accept the [`nxapi-znca-api`](https://github.com/samuelthomas2774/nxapi-znca-api) disclosure (or toggle the self-hosted `Attestation Provider` option if you run your own).
-   - Click **Open nxapi-auth.fancy.org.uk** inside the app, choose **Sign in or register with Discord**, click **Authorize**, and go to **Settings → API Access → Manage**.
+   - Click **Open nxapi-auth.fancy.org.uk/oauth/clients** inside the app (or visit [`nxapi-auth.fancy.org.uk/oauth/clients`](https://nxapi-auth.fancy.org.uk/oauth/clients) directly — **Settings → API Access** stays hidden on the main page until you create your first client), choose **Sign in or register with Discord** and **Authorize** if prompted, then create a new OAuth client.
    - Create a free **`Public`** OAuth client (no client secret needed), check **`f-generation`** (`ca:gf`), **`Request encryption`** (`ca:er`), and **`Response decryption`** (`ca:dr`) under **Scope → `nxapi-znca-api`**, and click **Save**.
    - Paste the generated **Client ID** into Step 1 and click **Save & Continue**.
 

@@ -434,7 +434,7 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(container.textContent).not.toContain('NXAPI_AUTH_CLIENT_ID');
     expect(
       screen.getByText(
-        'Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here.',
+        'Register a free Public client at https://nxapi-auth.fancy.org.uk/oauth/clients and paste its Client ID here.',
       ),
     ).toBeInTheDocument();
 
@@ -447,7 +447,9 @@ describe('Full Window shell via window.nxrpc seam', () => {
     });
     expect(nxapiGuideToggle).toHaveAttribute('aria-expanded', 'false');
     expect(discordGuideToggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: /Open nxapi-auth\.fancy\.org\.uk/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /Open nxapi-auth\.fancy\.org\.uk\/oauth\/clients/i }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Open Discord Developer Portal/i })).not.toBeInTheDocument();
 
     // Expand nxapi-auth guide and verify 6-step walkthrough + bottom-aligned action link (not in title bar)
@@ -462,11 +464,16 @@ describe('Full Window shell via window.nxrpc seam', () => {
     expect(nxapiGuideBox).toHaveTextContent(/ca:er/);
     expect(nxapiGuideBox).toHaveTextContent(/ca:dr/);
     expect(nxapiGuideBox).toHaveTextContent(/Public/);
+    expect(nxapiGuideBox).toHaveTextContent(
+      /hidden on the main page until you create your first client/i,
+    );
     const nxapiHead = nxapiGuideBox.querySelector('.guide-box-head') as HTMLElement;
     const nxapiActions = nxapiGuideBox.querySelector('.guide-box-actions') as HTMLElement;
     expect(within(nxapiHead).queryByRole('link')).not.toBeInTheDocument();
-    const nxapiLink = within(nxapiActions).getByRole('link', { name: /Open nxapi-auth\.fancy\.org\.uk ↗/i });
-    expect(nxapiLink).toHaveAttribute('href', 'https://nxapi-auth.fancy.org.uk/');
+    const nxapiLink = within(nxapiActions).getByRole('link', {
+      name: /Open nxapi-auth\.fancy\.org\.uk\/oauth\/clients ↗/i,
+    });
+    expect(nxapiLink).toHaveAttribute('href', 'https://nxapi-auth.fancy.org.uk/oauth/clients');
 
     // Clicking "Set up Custom Discord ID →" inside Live Preview notice expands Discord guide and scrolls
     const notice = screen.getByTestId('discord-client-id-notice');

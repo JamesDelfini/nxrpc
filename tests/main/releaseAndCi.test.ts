@@ -354,6 +354,7 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(notes).toContain('## Windows 11 Downloads');
     expect(notes).toContain('Gatekeeper');
     expect(notes).toContain('SmartScreen');
+    expect(notes).toContain('https://nxapi-auth.fancy.org.uk/oauth/clients');
   });
 
   it('configures .github/workflows/release.yml with macOS + Windows x64/arm64 matrix, Inno Setup install, unified publish job, and CI fallback', () => {

@@ -144,7 +144,7 @@ export function buildReleaseNotes({ tag, artifacts }) {
     '',
     '`nxrpc` includes an interactive **3-step Guided Setup** wizard right inside the app — no terminal commands, no config files, and no Discord bot tokens required.',
     '',
-    '1. **Step 1 — `nxapi-auth` API Access (Required):** Accept the `nxapi-znca-api` disclosure, create a free **`Public`** client on `https://nxapi-auth.fancy.org.uk` (scopes: `f-generation`, `Request encryption`, `Response decryption`), and paste the Client ID (or configure your own self-hosted **Attestation Provider** URL).',
+    '1. **Step 1 — `nxapi-auth` API Access (Required):** Accept the `nxapi-znca-api` disclosure, create a free **`Public`** client at `https://nxapi-auth.fancy.org.uk/oauth/clients` (scopes: `f-generation`, `Request encryption`, `Response decryption`), and paste the Client ID (or configure your own self-hosted **Attestation Provider** URL).',
     '2. **Step 2 — Secondary `Watcher Account` Sign-In (Required):** Follow the in-app Switch / Switch 2 friend prep checklist and sign in with your free secondary **Watcher Account** so your main Nintendo Account never touches the app.',
     '3. **Step 3 — Custom Discord Display Name (Optional):** Works out of the box as **`nxrpc`** (click **Skip — Use Default**), or paste an optional **Custom Discord Client ID** to show **`Nintendo Switch`** or **`Nintendo Switch 2`** instead.',
     '4. **Pick your `Target Profile` & play:** Select your main profile from the friend list and your live game cover art, title, and elapsed time appear on Discord automatically.',

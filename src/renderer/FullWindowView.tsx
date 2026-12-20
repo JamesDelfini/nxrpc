@@ -7,6 +7,7 @@ import { GracePeriodSettingsForm } from './components/GracePeriodSettingsForm';
 import { OptionalSettingForm } from './components/OptionalSettingForm';
 import {
   DiscordAppGuideBox,
+  NXAPI_AUTH_CLIENTS_URL,
   NxapiAuthGuideBox,
   UnofficialDisclaimerFooter,
 } from './components/SetupGuides';
@@ -270,7 +271,7 @@ export function FullWindowView({
               clearLabel="Clear"
               value={nxapiAuthClientId}
               activeHint={(val) => `Using nxapi-auth Public Client ID: ${val}`}
-              defaultHint="Register a free Public client at https://nxapi-auth.fancy.org.uk/ and paste its Client ID here."
+              defaultHint={`Register a free Public client at ${NXAPI_AUTH_CLIENTS_URL} and paste its Client ID here.`}
               onSave={onSetNxapiAuthClientId}
             />
             <SettingsGuideDisclosure

@@ -62,9 +62,9 @@ Before `nxrpc` ever contacts hosted `nxapi-znca-api`, the onboarding screen pres
 Configure these once in the in-app Guided Setup wizard or **Activity & System Settings** (non-secret IDs are persisted locally in `settings.json`):
 
 ### A. `nxapi-auth` Public Client ID (for hosted `nxapi-znca-api`)
-1. Open [`https://nxapi-auth.fancy.org.uk/`](https://nxapi-auth.fancy.org.uk/) and choose **Sign in or register with Discord**.
-2. Review the Discord permissions and click **Authorize** to return to the Nintendo Switch authentication server.
-3. Go to **Settings → API Access**, click **Manage**, and create a new OAuth client.
+1. Open [`https://nxapi-auth.fancy.org.uk/oauth/clients`](https://nxapi-auth.fancy.org.uk/oauth/clients) and choose **Sign in or register with Discord** if prompted.
+2. Review the Discord permissions and click **Authorize** to return to the OAuth clients page.
+3. Create a new OAuth client (**Settings → API Access** stays hidden on the main page until you create your first client).
 4. Select **`Public`** as the client type — no client secret needed.
 5. Under **Scope → `nxapi-znca-api`**, check **`f-generation`** (`ca:gf`), **`Request encryption`** (`ca:er`), and **`Response decryption`** (`ca:dr`), then click **Save**.
 6. Copy the generated **Client ID** from the top of the page and paste it into **Guided Setup Step 1** or **Activity & System Settings → nxapi-auth Public Client ID**.

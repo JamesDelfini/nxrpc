@@ -4,6 +4,7 @@ export const NXAPI_ZNCA_REPO_URL = 'https://github.com/samuelthomas2774/nxapi-zn
 export const NXAPI_PUBLIC_API_TERMS_URL =
   'https://github.com/samuelthomas2774/nxapi-znca-api/blob/docs/docs/public-api-terms.md';
 export const NXAPI_AUTH_URL = 'https://nxapi-auth.fancy.org.uk/';
+export const NXAPI_AUTH_CLIENTS_URL = 'https://nxapi-auth.fancy.org.uk/oauth/clients';
 export const DISCORD_DEV_PORTAL_URL = 'https://discord.com/developers/applications';
 export const AUTH_DOCS_URL = `${NXRPC_REPO_URL}/blob/main/docs/authentication.md`;
 export const UNOFFICIAL_DISCLAIMER_TEXT =
@@ -18,16 +19,16 @@ export function NxapiAuthGuideBox() {
       </div>
       <ol className="guide-steps">
         <li>
-          Open <strong>nxapi-auth.fancy.org.uk</strong> and choose{' '}
-          <strong>Sign in or register with Discord</strong>.
+          Open <strong>nxapi-auth.fancy.org.uk/oauth/clients</strong> and choose{' '}
+          <strong>Sign in or register with Discord</strong> if prompted.
         </li>
         <li>
           Review the Discord permissions and click <strong>Authorize</strong> to return to the
-          Nintendo Switch authentication server.
+          OAuth clients page.
         </li>
         <li>
-          Go to <strong>Settings → API Access</strong>, click <strong>Manage</strong>, and create a
-          new OAuth client.
+          Create a new OAuth client (<strong>Settings → API Access</strong> stays hidden on the main
+          page until you create your first client).
         </li>
         <li>
           Select <strong>Public</strong> as the client type (no client secret needed).
@@ -44,8 +45,8 @@ export function NxapiAuthGuideBox() {
         </li>
       </ol>
       <div className="guide-box-actions">
-        <a className="footer-btn" href={NXAPI_AUTH_URL} target="_blank" rel="noreferrer">
-          Open nxapi-auth.fancy.org.uk ↗
+        <a className="footer-btn" href={NXAPI_AUTH_CLIENTS_URL} target="_blank" rel="noreferrer">
+          Open nxapi-auth.fancy.org.uk/oauth/clients ↗
         </a>
       </div>
     </div>

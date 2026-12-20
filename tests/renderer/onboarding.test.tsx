@@ -154,8 +154,11 @@ describe('Two-Column Guided Onboarding Wizard & Auth Session via window.nxrpc se
       const guideActions = guideBox.querySelector('.guide-box-actions') as HTMLElement;
       expect(within(guideHead).queryByRole('link')).not.toBeInTheDocument();
       expect(
-        within(guideActions).getByRole('link', { name: /Open nxapi-auth\.fancy\.org\.uk ↗/i }),
-      ).toHaveAttribute('href', 'https://nxapi-auth.fancy.org.uk/');
+        within(guideActions).getByRole('link', {
+          name: /Open nxapi-auth\.fancy\.org\.uk\/oauth\/clients ↗/i,
+        }),
+      ).toHaveAttribute('href', 'https://nxapi-auth.fancy.org.uk/oauth/clients');
+      expect(guideBox).toHaveTextContent(/hidden on the main page until you create your first client/i);
 
       // Save & Continue gated on consent AND non-empty Public Client ID
       const saveBtn = screen.getByRole('button', { name: /Save & Continue/i });
