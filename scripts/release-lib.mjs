@@ -87,14 +87,46 @@ export function discoverReleaseArtifacts(searchDir) {
   return artifacts;
 }
 
-function formatArtifactBullet(item) {
-  let kindSuffix = '';
-  if (item.filename.toLowerCase().endsWith('-setup.exe')) {
-    kindSuffix = ' *(Windows 11 Inno Setup wizard — per-user, no UAC)*';
-  } else if (item.platform === 'windows' && item.filename.toLowerCase().endsWith('.zip')) {
-    kindSuffix = ' *(Windows portable archive)*';
+function resolveArtifactLabel(item) {
+  const lower = item.filename.toLowerCase();
+  if (item.platform === 'macos') {
+    const cpuLabel = lower.includes('-arm64')
+      ? 'Apple Silicon - arm64'
+      : lower.includes('-x64')
+        ? 'Intel - x64'
+        : null;
+    const formatLabel = lower.endsWith('.dmg')
+      ? 'DMG installer'
+      : lower.endsWith('.zip')
+        ? 'ZIP archive'
+        : null;
+    const parts = [cpuLabel, formatLabel].filter(Boolean);
+    const macLabel = parts.length > 0 ? parts.join(' — ') : '';
+    return macLabel;
   }
-  return `- \`${item.filename}\`${kindSuffix} (${formatSizeMb(item.sizeBytes)}) — SHA-256: \`${item.sha256}\``;
+  if (item.platform === 'windows') {
+    const archLabel = lower.includes('-arm64')
+      ? 'ARM64'
+      : lower.includes('-x64')
+        ? 'x64'
+        : null;
+    const formatLabel = lower.endsWith('-setup.exe')
+      ? 'Windows 11 Inno Setup wizard — per-user, no UAC'
+      : lower.endsWith('.zip')
+        ? 'Windows portable archive'
+        : null;
+    const parts = [archLabel, formatLabel].filter(Boolean);
+    const windowsLabel = parts.length > 0 ? parts.join(' — ') : '';
+    return windowsLabel;
+  }
+  return '';
+}
+
+function formatArtifactBullet(item) {
+  const label = resolveArtifactLabel(item);
+  const kindSuffix = label ? ` *(${label})*` : '';
+  const bulletLine = `- \`${item.filename}\`${kindSuffix} (${formatSizeMb(item.sizeBytes)}) — SHA-256: \`${item.sha256}\``;
+  return bulletLine;
 }
 
 export function buildReleaseNotes({ tag, artifacts }) {

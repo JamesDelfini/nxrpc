@@ -60,6 +60,14 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       path.join(artifactsRoot, 'release-macos-arm64', 'zip', 'darwin', 'arm64', 'nxrpc-1.0.0-macos-arm64.zip'),
       'fake-mac-zip-binary',
     );
+    const macX64Dmg = writeSampleFile(
+      path.join(artifactsRoot, 'release-macos-x64', 'dmg', 'x64', 'nxrpc-1.0.0-macos-x64.dmg'),
+      'fake-mac-x64-dmg-binary',
+    );
+    const macX64Zip = writeSampleFile(
+      path.join(artifactsRoot, 'release-macos-x64', 'zip', 'darwin', 'x64', 'nxrpc-1.0.0-macos-x64.zip'),
+      'fake-mac-x64-zip-binary',
+    );
     const winX64Setup = writeSampleFile(
       path.join(artifactsRoot, 'release-windows-x64', 'inno-setup', 'x64', 'nxrpc-1.0.0-windows-x64-setup.exe'),
       'fake-win-x64-setup-binary',
@@ -83,6 +91,8 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(artifacts.map((a) => ({ filename: a.filename, platform: a.platform }))).toEqual([
       { filename: 'nxrpc-1.0.0-macos-arm64.dmg', platform: 'macos' },
       { filename: 'nxrpc-1.0.0-macos-arm64.zip', platform: 'macos' },
+      { filename: 'nxrpc-1.0.0-macos-x64.dmg', platform: 'macos' },
+      { filename: 'nxrpc-1.0.0-macos-x64.zip', platform: 'macos' },
       { filename: 'nxrpc-1.0.0-windows-arm64-portable.zip', platform: 'windows' },
       { filename: 'nxrpc-1.0.0-windows-arm64-setup.exe', platform: 'windows' },
       { filename: 'nxrpc-1.0.0-windows-x64-portable.zip', platform: 'windows' },
@@ -100,6 +110,8 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       [
         `${macDmg.sha256}  nxrpc-1.0.0-macos-arm64.dmg`,
         `${macZip.sha256}  nxrpc-1.0.0-macos-arm64.zip`,
+        `${macX64Dmg.sha256}  nxrpc-1.0.0-macos-x64.dmg`,
+        `${macX64Zip.sha256}  nxrpc-1.0.0-macos-x64.zip`,
         `${winArm64Zip.sha256}  nxrpc-1.0.0-windows-arm64-portable.zip`,
         `${winArm64Setup.sha256}  nxrpc-1.0.0-windows-arm64-setup.exe`,
         `${winX64Zip.sha256}  nxrpc-1.0.0-windows-x64-portable.zip`,
@@ -113,6 +125,10 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(notes).toContain('## macOS Downloads');
     expect(notes).toContain('nxrpc-1.0.0-macos-arm64.dmg');
     expect(notes).toContain('nxrpc-1.0.0-macos-arm64.zip');
+    expect(notes).toContain('nxrpc-1.0.0-macos-x64.dmg');
+    expect(notes).toContain('nxrpc-1.0.0-macos-x64.zip');
+    expect(notes).toContain('Apple Silicon - arm64');
+    expect(notes).toContain('Intel - x64');
     expect(notes).toContain('## Windows 11 Downloads');
     expect(notes).toContain('nxrpc-1.0.0-windows-x64-setup.exe');
     expect(notes).toContain('nxrpc-1.0.0-windows-arm64-setup.exe');
@@ -379,12 +395,14 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(workflow).toContain('npm run typecheck');
     expect(workflow).toContain('npm test');
 
-    // Parallel multi-OS build matrix covering macOS (macos-15) and Windows x64 + arm64
+    // Parallel multi-OS build matrix covering macOS (arm64 + Intel x64) and Windows x64 + arm64
     expect(workflow).toContain('macos-15');
+    expect(workflow).toContain('macos-15-intel');
     expect(workflow).toContain('windows-latest');
     expect(workflow).toMatch(/arch:\s*x64/);
     expect(workflow).toMatch(/arch:\s*arm64/);
     expect(workflow).toContain('release-macos-arm64');
+    expect(workflow).toContain('release-macos-x64');
     expect(workflow).toContain('release-windows-x64');
     expect(workflow).toContain('release-windows-arm64');
 

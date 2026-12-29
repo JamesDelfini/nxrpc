@@ -19,8 +19,8 @@ Getting started takes **about 3 minutes** — no terminal commands, no config fi
 
 Grab the latest prebuilt release from [**GitHub Releases**](https://github.com/JamesDelfini/nxrpc/releases/latest) (each release includes a unified `SHA256SUMS.txt`).
 
-#### macOS (Apple Silicon)
-1. Download **`nxrpc-<version>-macos-arm64.dmg`** (or **`nxrpc-<version>-macos-arm64.zip`**).
+#### macOS (`Apple Silicon - arm64` & `Intel - x64`)
+1. Download **`nxrpc-<version>-macos-arm64.dmg`** (Apple Silicon - arm64) or **`nxrpc-<version>-macos-x64.dmg`** (Intel - x64) — matching `.zip` archives are also attached.
 2. Open the `.dmg` and drag **`nxrpc.app`** into your **Applications** folder.
 3. Launch **`nxrpc`** from Applications.
 
