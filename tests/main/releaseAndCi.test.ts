@@ -389,6 +389,8 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     const workflow = fs.readFileSync(workflowPath, 'utf8');
 
     // Triggers, overwrite input, and CI fallback when release already exists
+    expect(workflow).toContain('branches:\n      - main');
+    expect(workflow).not.toContain("tags:\n      - 'v*'");
     expect(workflow).toContain('workflow_dispatch:');
     expect(workflow).toContain('overwrite:');
     expect(workflow).toContain('should_release');

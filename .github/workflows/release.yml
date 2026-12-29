@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - main
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       overwrite:
@@ -50,11 +48,6 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
-
-          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "${TAG}" ]]; then
-            echo "Error: pushed tag (${GITHUB_REF_NAME}) does not match package.json version (${TAG})." >&2
-            exit 1
-          fi
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             RELEASE_EXISTS="true"
