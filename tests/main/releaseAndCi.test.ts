@@ -386,7 +386,7 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
 
   it('configures .github/workflows/release.yml with macOS + Windows x64/arm64 matrix, Inno Setup install, unified publish job, and CI fallback', () => {
     const workflowPath = path.join(ROOT_DIR, '.github', 'workflows', 'release.yml');
-    const workflow = fs.readFileSync(workflowPath, 'utf8');
+    const workflow = fs.readFileSync(workflowPath, 'utf8').replace(/\r\n/g, '\n');
 
     // Triggers, overwrite input, and CI fallback when release already exists
     expect(workflow).toContain('branches:\n      - main');
