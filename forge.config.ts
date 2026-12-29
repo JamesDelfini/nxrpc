@@ -6,11 +6,69 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerDMG as BaseMakerDMG } from '@electron-forge/maker-dmg';
-import { MakerZIP } from '@electron-forge/maker-zip';
+import { MakerZIP as BaseMakerZIP } from '@electron-forge/maker-zip';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { MakerInnoSetup } from './src/packaging/makerInnoSetup';
 
 const execFileAsync = promisify(execFile);
+
+export function resolveDmgArtifactFilename(
+  appName: string,
+  version: string,
+  targetArch: string,
+): string {
+  const macDmgFilename = `${appName}-${version}-macos-${targetArch}.dmg`;
+  return macDmgFilename;
+}
+
+export function resolveZipArtifactFilename(
+  appName: string,
+  version: string,
+  targetPlatform: string,
+  targetArch: string,
+): string {
+  if (targetPlatform === 'darwin' || targetPlatform === 'mas') {
+    const macZipFilename = `${appName}-${version}-macos-${targetArch}.zip`;
+    return macZipFilename;
+  }
+  if (targetPlatform === 'win32') {
+    const windowsPortableZipFilename = `${appName}-${version}-windows-${targetArch}-portable.zip`;
+    return windowsPortableZipFilename;
+  }
+  const platformZipFilename = `${appName}-${version}-${targetPlatform}-${targetArch}.zip`;
+  return platformZipFilename;
+}
+
+async function renameArtifactIfNeeded(sourcePath: string, targetFilename: string): Promise<string> {
+  const targetPath = path.join(path.dirname(sourcePath), targetFilename);
+  if (sourcePath === targetPath) {
+    return targetPath;
+  }
+  await fs.rm(targetPath, { force: true });
+  await fs.rename(sourcePath, targetPath);
+  return targetPath;
+}
+
+class MakerZIP extends BaseMakerZIP {
+  override async make(opts: Parameters<BaseMakerZIP['make']>[0]): Promise<string[]> {
+    const artifacts = await super.make(opts);
+    const targetFilename = resolveZipArtifactFilename(
+      opts.appName,
+      String(opts.packageJSON.version),
+      opts.targetPlatform,
+      opts.targetArch,
+    );
+    const renamedZipArtifacts: string[] = [];
+    for (const artifactPath of artifacts) {
+      if (artifactPath.toLowerCase().endsWith('.zip')) {
+        renamedZipArtifacts.push(await renameArtifactIfNeeded(artifactPath, targetFilename));
+      } else {
+        renamedZipArtifacts.push(artifactPath);
+      }
+    }
+    return renamedZipArtifacts;
+  }
+}
 
 function isMissingAppDmgError(err: unknown): boolean {
   if (!(err instanceof Error)) {
@@ -23,24 +81,30 @@ function isMissingAppDmgError(err: unknown): boolean {
   );
 }
 
-/**
- * Wraps @electron-forge/maker-dmg with a native macOS `hdiutil` fallback when the optional
- * `appdmg` native dependency cannot compile on newer Node versions.
- */
 class MakerDMG extends BaseMakerDMG {
   override async make(opts: Parameters<BaseMakerDMG['make']>[0]): Promise<string[]> {
+    const targetFilename = this.config.name
+      ? `${this.config.name}.dmg`
+      : resolveDmgArtifactFilename(opts.appName, String(opts.packageJSON.version), opts.targetArch);
     try {
-      return await super.make(opts);
+      const artifacts = await super.make(opts);
+      const renamedDmgArtifacts: string[] = [];
+      for (const artifactPath of artifacts) {
+        if (artifactPath.toLowerCase().endsWith('.dmg')) {
+          renamedDmgArtifacts.push(await renameArtifactIfNeeded(artifactPath, targetFilename));
+        } else {
+          renamedDmgArtifacts.push(artifactPath);
+        }
+      }
+      return renamedDmgArtifacts;
     } catch (err) {
       if (process.platform !== 'darwin' || !isMissingAppDmgError(err)) {
         throw err;
       }
 
-      const { dir, makeDir, appName, packageJSON, targetArch } = opts;
+      const { dir, makeDir, appName, targetArch } = opts;
       const dmgDir = path.resolve(makeDir, 'dmg', targetArch);
-      const outPath = this.config.name
-        ? path.resolve(dmgDir, `${this.config.name}.dmg`)
-        : path.resolve(dmgDir, `${appName}-${packageJSON.version}-${targetArch}.dmg`);
+      const outPath = path.resolve(dmgDir, targetFilename);
       const appPath = path.resolve(dir, `${appName}.app`);
       const format = this.config.format || 'ULFO';
       const volName = this.config.title || this.config.name || appName;
@@ -233,7 +297,7 @@ export function resolvePackagerExtraResources(
 
 /**
  * Resolves optional Windows Authenticode signing configuration for both `@electron/windows-sign`
- * (packaged `.exe`) and Inno Setup `SignTool` (`nxrpc-<version>-<arch>-setup.exe`), defaulting
+ * (packaged `.exe`) and Inno Setup `SignTool` (`nxrpc-<version>-windows-<arch>-setup.exe`), defaulting
  * cleanly to unsigned builds when no signing environment variables are supplied.
  */
 export function resolveWindowsPackagingConfig(

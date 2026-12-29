@@ -5,13 +5,19 @@ import type { MakerOptions } from '@electron-forge/maker-base';
 import { Data } from 'resedit';
 import { describe, expect, it } from 'vitest';
 import forgeConfig, {
+  resolveDmgArtifactFilename,
   resolveMacPackagingConfig,
   resolvePackagerExtraResources,
   resolveTargetPlatform,
   resolveWindowsPackagingConfig,
+  resolveZipArtifactFilename,
 } from '../../forge.config';
 import { resolveWindowsWindowIconPath } from '../../src/main/windowIcon';
-import { buildInnoSetupScript, MakerInnoSetup } from '../../src/packaging/makerInnoSetup';
+import {
+  buildInnoSetupScript,
+  MakerInnoSetup,
+  resolveInnoOutputBaseFilename,
+} from '../../src/packaging/makerInnoSetup';
 
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -285,7 +291,7 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
       targetArch: 'x64',
       sourceDir: 'C:\\build\\out\\nxrpc-win32-x64',
       outputDir: 'C:\\build\\out\\make\\inno-setup\\x64',
-      outputBaseFilename: 'nxrpc-1.0.0-x64-setup',
+      outputBaseFilename: 'nxrpc-1.0.0-windows-x64-setup',
       setupIconFile: iconPath,
     });
 
@@ -295,7 +301,7 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
     expect(x64Script).toContain('DefaultDirName={localappdata}\\Programs\\nxrpc');
     expect(x64Script).toContain(`SetupIconFile=${iconPath}`);
     expect(x64Script).toContain('UninstallDisplayIcon={app}\\nxrpc.exe');
-    expect(x64Script).toContain('OutputBaseFilename=nxrpc-1.0.0-x64-setup');
+    expect(x64Script).toContain('OutputBaseFilename=nxrpc-1.0.0-windows-x64-setup');
     expect(x64Script).toContain('ArchitecturesAllowed=x64compatible');
     expect(x64Script).toContain('ArchitecturesInstallIn64BitMode=x64compatible');
 
@@ -350,11 +356,11 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
       targetArch: 'arm64',
       sourceDir: 'C:\\build\\out\\nxrpc-win32-arm64',
       outputDir: 'C:\\build\\out\\make\\inno-setup\\arm64',
-      outputBaseFilename: 'nxrpc-1.0.0-arm64-setup',
+      outputBaseFilename: 'nxrpc-1.0.0-windows-arm64-setup',
       setupIconFile: iconPath,
     });
 
-    expect(arm64Script).toContain('OutputBaseFilename=nxrpc-1.0.0-arm64-setup');
+    expect(arm64Script).toContain('OutputBaseFilename=nxrpc-1.0.0-windows-arm64-setup');
     expect(arm64Script).toContain('ArchitecturesAllowed=arm64');
     expect(arm64Script).toContain('ArchitecturesInstallIn64BitMode=arm64');
   });
@@ -437,7 +443,7 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
         forgeConfig: {} as MakerOptions['forgeConfig'],
       });
 
-      const expectedExe = path.join(makeDir, 'inno-setup', 'arm64', 'nxrpc-1.0.0-arm64-setup.exe');
+      const expectedExe = path.join(makeDir, 'inno-setup', 'arm64', 'nxrpc-1.0.0-windows-arm64-setup.exe');
       expect(artifacts).toEqual([expectedExe]);
       expect(invocations).toHaveLength(1);
       expect(invocations[0]!.file).toBe('C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe');
@@ -452,5 +458,24 @@ describe('Ticket 04: Cross-platform app icons (.ico & .icns) & Windows Inno Setu
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
+  });
+
+  it('formats all release artifact filenames with explicit macos and windows identifiers', () => {
+    expect(resolveDmgArtifactFilename('nxrpc', '1.3.1', 'arm64')).toBe('nxrpc-1.3.1-macos-arm64.dmg');
+    expect(resolveZipArtifactFilename('nxrpc', '1.3.1', 'darwin', 'arm64')).toBe(
+      'nxrpc-1.3.1-macos-arm64.zip',
+    );
+    expect(resolveZipArtifactFilename('nxrpc', '1.3.1', 'win32', 'x64')).toBe(
+      'nxrpc-1.3.1-windows-x64-portable.zip',
+    );
+    expect(resolveZipArtifactFilename('nxrpc', '1.3.1', 'win32', 'arm64')).toBe(
+      'nxrpc-1.3.1-windows-arm64-portable.zip',
+    );
+    expect(resolveInnoOutputBaseFilename('nxrpc', '1.3.1', 'x64')).toBe(
+      'nxrpc-1.3.1-windows-x64-setup',
+    );
+    expect(resolveInnoOutputBaseFilename('nxrpc', '1.3.1', 'arm64')).toBe(
+      'nxrpc-1.3.1-windows-arm64-setup',
+    );
   });
 });

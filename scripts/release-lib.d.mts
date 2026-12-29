@@ -35,3 +35,14 @@ export function assertRequiredPlatforms(
   artifacts: readonly ReleaseArtifact[],
   requiredPlatforms: readonly ArtifactPlatform[],
 ): void;
+export function getExpectedArtifactFilenames(options: {
+  version: string;
+  platform: NodeJS.Platform;
+  arches: readonly string[];
+}): string[];
+export function verifyPackagingSummary(options: {
+  expectedFilenames: readonly string[];
+  artifacts: readonly ReleaseArtifact[];
+  checksumsContent: string;
+  releaseNotesContent: string;
+}): void;

@@ -161,9 +161,18 @@ export function resolveIsccExecutable(
   return found ?? 'ISCC.exe';
 }
 
+export function resolveInnoOutputBaseFilename(
+  appName: string,
+  version: string,
+  targetArch: ForgeArch,
+): string {
+  const windowsInstallerBaseName = `${appName}-${version}-windows-${targetArch}-setup`;
+  return windowsInstallerBaseName;
+}
+
 /**
  * Custom Electron Forge Maker that compiles a modern per-user Windows 11 Inno Setup wizard
- * (`nxrpc-<version>-<arch>-setup.exe`) for both `x64` and `arm64` packaged directories.
+ * (`nxrpc-<version>-windows-<arch>-setup.exe`) for both `x64` and `arm64` packaged directories.
  */
 export class MakerInnoSetup extends MakerBase<MakerInnoSetupConfig> {
   name = 'inno-setup';
@@ -178,7 +187,7 @@ export class MakerInnoSetup extends MakerBase<MakerInnoSetupConfig> {
     const { dir, makeDir, appName, packageJSON, targetArch } = opts;
     const version = String(packageJSON.version);
     const outputDir = path.resolve(makeDir, 'inno-setup', targetArch);
-    const outputBaseFilename = `${appName}-${version}-${targetArch}-setup`;
+    const outputBaseFilename = resolveInnoOutputBaseFilename(appName, version, targetArch);
     const outPath = path.join(outputDir, `${outputBaseFilename}.exe`);
 
     await this.ensureFile(outPath);

@@ -44,10 +44,10 @@ export function classifyArtifactPlatform(filePath) {
   const base = path.basename(normalized);
   if (base.endsWith('.dmg')) return 'macos';
   if (base.endsWith('-setup.exe') || base.endsWith('.exe')) return 'windows';
-  if (normalized.includes('/win32/') || base.includes('win32') || base.includes('windows')) {
+  if (normalized.includes('/win32/') || base.includes('-windows-') || base.includes('win32') || base.includes('windows')) {
     return 'windows';
   }
-  if (normalized.includes('/darwin/') || base.includes('darwin') || base.includes('macos')) {
+  if (normalized.includes('/darwin/') || base.includes('-macos-') || base.includes('darwin') || base.includes('macos')) {
     return 'macos';
   }
   return 'other';
@@ -206,5 +206,55 @@ export function assertRequiredPlatforms(artifacts, requiredPlatforms) {
     throw new Error(
       `Missing required release artifacts for platform(s): ${missing.join(', ')}.`,
     );
+  }
+}
+
+export function getExpectedArtifactFilenames({ version, platform, arches }) {
+  const expectedFilenames = [];
+  for (const arch of arches) {
+    if (platform === 'darwin') {
+      expectedFilenames.push(`nxrpc-${version}-macos-${arch}.dmg`);
+      expectedFilenames.push(`nxrpc-${version}-macos-${arch}.zip`);
+    } else if (platform === 'win32') {
+      expectedFilenames.push(`nxrpc-${version}-windows-${arch}-setup.exe`);
+      expectedFilenames.push(`nxrpc-${version}-windows-${arch}-portable.zip`);
+    } else {
+      throw new Error(`Unsupported platform for expected release artifacts: ${platform}`);
+    }
+  }
+  return expectedFilenames;
+}
+
+export function verifyPackagingSummary({
+  expectedFilenames,
+  artifacts,
+  checksumsContent,
+  releaseNotesContent,
+}) {
+  const artifactsByFilename = new Map(artifacts.map((artifact) => [artifact.filename, artifact]));
+  const missingArtifacts = expectedFilenames.filter((name) => !artifactsByFilename.has(name));
+  if (missingArtifacts.length > 0) {
+    throw new Error(`Missing expected release artifact(s): ${missingArtifacts.join(', ')}`);
+  }
+
+  const checksumByFilename = new Map();
+  for (const rawLine of checksumsContent.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = line.match(/^([0-9a-fA-F]{64})\s+(.+)$/);
+    if (match) {
+      checksumByFilename.set(match[2].trim(), match[1].toLowerCase());
+    }
+  }
+
+  for (const filename of expectedFilenames) {
+    const artifact = artifactsByFilename.get(filename);
+    const recordedHash = checksumByFilename.get(filename);
+    if (recordedHash !== artifact.sha256.toLowerCase()) {
+      throw new Error(`SHA256SUMS.txt entry missing or mismatched for ${filename}`);
+    }
+    if (!releaseNotesContent.includes(filename)) {
+      throw new Error(`RELEASE_NOTES.md is missing expected filename ${filename}`);
+    }
   }
 }
