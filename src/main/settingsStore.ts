@@ -19,6 +19,7 @@ export interface PersistedAppConfig {
   launchAtLogin?: boolean;
   showSysDescription?: boolean;
   showGithubButton?: boolean;
+  autoUpdate?: boolean;
 }
 
 function asNonEmptyStringOrNull(value: unknown): string | null {
@@ -97,6 +98,7 @@ export class SettingsStore {
         launchAtLogin: asBooleanOrDefault(parsed?.launchAtLogin, false),
         showSysDescription: asBooleanOrDefault(parsed?.showSysDescription, true),
         showGithubButton: asBooleanOrDefault(parsed?.showGithubButton, true),
+        autoUpdate: asBooleanOrDefault(parsed?.autoUpdate, true),
       };
     } catch {
       return {
@@ -111,6 +113,7 @@ export class SettingsStore {
         launchAtLogin: false,
         showSysDescription: true,
         showGithubButton: true,
+        autoUpdate: true,
       };
     }
   }
@@ -149,6 +152,9 @@ export class SettingsStore {
     }
     if (config.showGithubButton === false) {
       serialized.showGithubButton = false;
+    }
+    if (config.autoUpdate === false) {
+      serialized.autoUpdate = false;
     }
     await writeFileAtomic(this.filePath, JSON.stringify(serialized, null, 2));
   }
@@ -197,6 +203,10 @@ export class SettingsStore {
           patch.showGithubButton !== undefined
             ? Boolean(patch.showGithubButton)
             : (current.showGithubButton ?? true),
+        autoUpdate:
+          patch.autoUpdate !== undefined
+            ? Boolean(patch.autoUpdate)
+            : (current.autoUpdate ?? true),
       };
       await this.save(next);
       return next;

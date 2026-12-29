@@ -18,6 +18,7 @@ import {
   createSwitchTemplateRepresentations,
   createSwitchWindowsTrayRepresentations,
 } from './trayIcon';
+import { createUpdateController, type UpdateController } from './updateController';
 
 const POPOVER_WIDTH = 344;
 const POPOVER_HEIGHT = 368;
@@ -146,6 +147,7 @@ export async function createAppRuntime(
     showGithubButton: persistedConfig.showGithubButton ?? true,
     showInDock: persistedConfig.showInDock ?? false,
     launchAtLogin: persistedConfig.launchAtLogin ?? false,
+    autoUpdate: persistedConfig.autoUpdate ?? true,
   };
 
   const isWindows = host.platform === 'win32';
@@ -232,6 +234,7 @@ export async function createAppRuntime(
   };
 
   let pollingController!: PollingController;
+  let updateController!: UpdateController;
 
   const discordController = createDiscordController({
     discordTransport,
@@ -291,6 +294,25 @@ export async function createAppRuntime(
     await settingsStore.update({ onboardingCompleted: true });
   }
 
+  let openFullWindowRef = () => {};
+  let quitRef = () => {};
+  updateController = createUpdateController({
+    host,
+    dataDir,
+    fetchFn,
+    getAutoUpdate: () => settings.autoUpdate,
+    onStateChanged: () => {
+      broadcastState();
+    },
+    onOpenFullWindow: () => {
+      openFullWindowRef();
+    },
+    onQuit: () => {
+      quitRef();
+    },
+  });
+  await updateController.init();
+
   getState = (): AppShellState => {
     const authSnapshot = authController.getSnapshot();
     const pollingSnapshot = pollingController.getSnapshot();
@@ -308,6 +330,7 @@ export async function createAppRuntime(
       zncaConsentAccepted: authSnapshot.zncaConsentAccepted,
       onboardingCompleted,
       discordClientId: discordController.getClientId(),
+      update: updateController.getState(),
       popoverVisible: popoverWindow.isVisible(),
       fullWindowVisible: fullWindow.isVisible(),
     };
@@ -365,6 +388,7 @@ export async function createAppRuntime(
     fullWindow.focus();
     broadcastState();
   };
+  openFullWindowRef = openFullWindow;
 
   const hidePopover = () => {
     lastPopoverBlurHideAtMs = null;
@@ -400,6 +424,7 @@ export async function createAppRuntime(
     const prevLaunchAtLogin = settings.launchAtLogin;
     const prevShowSysDescription = settings.showSysDescription;
     const prevShowGithubButton = settings.showGithubButton;
+    const prevAutoUpdate = settings.autoUpdate;
     const prevPublishRpc = settings.publishRpc;
     const nextSettings = { ...settings };
     for (const key of [
@@ -408,6 +433,7 @@ export async function createAppRuntime(
       'showGithubButton',
       'showInDock',
       'launchAtLogin',
+      'autoUpdate',
     ] as const) {
       if (typeof patch[key] === 'boolean') {
         nextSettings[key] = patch[key];
@@ -420,17 +446,22 @@ export async function createAppRuntime(
     if (settings.launchAtLogin !== prevLaunchAtLogin) {
       syncLaunchAtLogin(settings.launchAtLogin);
     }
+    if (settings.autoUpdate !== prevAutoUpdate) {
+      updateController.onAutoUpdateChanged(settings.autoUpdate);
+    }
     if (
       settings.showInDock !== prevShowInDock ||
       settings.launchAtLogin !== prevLaunchAtLogin ||
       settings.showSysDescription !== prevShowSysDescription ||
-      settings.showGithubButton !== prevShowGithubButton
+      settings.showGithubButton !== prevShowGithubButton ||
+      settings.autoUpdate !== prevAutoUpdate
     ) {
       await settingsStore.update({
         showInDock: settings.showInDock,
         launchAtLogin: settings.launchAtLogin,
         showSysDescription: settings.showSysDescription,
         showGithubButton: settings.showGithubButton,
+        autoUpdate: settings.autoUpdate,
       });
     }
     const pausedJustNow = prevPublishRpc && !settings.publishRpc;
@@ -441,7 +472,12 @@ export async function createAppRuntime(
   };
 
   const quit = () => {
+    if (isQuitting) {
+      return;
+    }
     isQuitting = true;
+    updateController.applyStagedOnQuitIfEligible();
+    updateController.dispose();
     unsubscribeThemeUpdated?.();
     pollingController.dispose();
     discordController.dispose();
@@ -456,6 +492,7 @@ export async function createAppRuntime(
     if (!fullWindow.isDestroyed()) fullWindow.close();
     host.quit();
   };
+  quitRef = quit;
 
   host.handleIpc(IPC_CHANNELS.GET_SHELL_STATE, () => getState());
   host.handleIpc(IPC_CHANNELS.UPDATE_SETTINGS, (_event, patch) =>
@@ -524,6 +561,22 @@ export async function createAppRuntime(
   host.handleIpc(IPC_CHANNELS.HIDE_POPOVER, () => {
     hidePopover();
   });
+  host.handleIpc(IPC_CHANNELS.CHECK_FOR_UPDATES, async () => {
+    await updateController.checkForUpdates({ manual: true });
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.DOWNLOAD_UPDATE, async () => {
+    await updateController.downloadUpdate({ manual: true });
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.INSTALL_UPDATE, async () => {
+    await updateController.installUpdate();
+    return getState();
+  });
+  host.handleIpc(IPC_CHANNELS.DISMISS_UPDATE, () => {
+    updateController.dismissUpdate();
+    return getState();
+  });
   host.handleIpc(IPC_CHANNELS.QUIT_APP, () => {
     quit();
   });
@@ -533,6 +586,24 @@ export async function createAppRuntime(
     createdTray.onDoubleClick(openFullWindow);
   }
   createdTray.onRightClick(() => {
+    const updateState = updateController.getState();
+    const updateMenuItem =
+      updateState.status === 'ready' && updateState.latestVersion
+        ? {
+            label: updateState.manualActionOnly
+              ? `Open Installer (v${updateState.latestVersion})`
+              : `Restart & Update (v${updateState.latestVersion})`,
+            click: () => {
+              void updateController.installUpdate();
+            },
+          }
+        : {
+            label: 'Check for Updates',
+            click: () => {
+              openFullWindow();
+              void updateController.checkForUpdates({ manual: true });
+            },
+          };
     createdTray.popUpContextMenu([
       { label: 'Open Full Window', accelerator: 'CmdOrCtrl+O', click: openFullWindow },
       {
@@ -547,6 +618,7 @@ export async function createAppRuntime(
           void pollingController.pollNow();
         },
       },
+      updateMenuItem,
       { type: 'separator' },
       { label: 'Quit', click: quit },
     ]);
@@ -554,6 +626,8 @@ export async function createAppRuntime(
 
   host.onBeforeQuit(() => {
     isQuitting = true;
+    updateController.applyStagedOnQuitIfEligible();
+    updateController.dispose();
     unsubscribeThemeUpdated?.();
     pollingController.dispose();
     discordController.dispose();

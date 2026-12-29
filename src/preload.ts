@@ -32,6 +32,10 @@ const nxrpcApi: NxrpcApi = {
     ipcRenderer.invoke(IPC_CHANNELS.SELECT_TARGET_PROFILE, nsaId) as Promise<AppShellState>,
   openFullWindow: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_FULL_WINDOW) as Promise<void>,
   hidePopover: () => ipcRenderer.invoke(IPC_CHANNELS.HIDE_POPOVER) as Promise<void>,
+  checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.CHECK_FOR_UPDATES) as Promise<AppShellState>,
+  downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_UPDATE) as Promise<AppShellState>,
+  installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.INSTALL_UPDATE) as Promise<AppShellState>,
+  dismissUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.DISMISS_UPDATE) as Promise<AppShellState>,
   quit: () => ipcRenderer.invoke(IPC_CHANNELS.QUIT_APP) as Promise<void>,
   subscribe: (listener: (state: AppShellState) => void) => {
     const handler = (_event: IpcRendererEvent, nextState: AppShellState) => {

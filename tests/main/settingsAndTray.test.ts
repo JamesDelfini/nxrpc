@@ -794,6 +794,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
       'Open Full Window',
       'Pause RPC',
       'Poll Now',
+      'Check for Updates',
       '---',
       'Quit',
     ]);
@@ -814,6 +815,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
       'Open Full Window',
       'Resume RPC',
       'Poll Now',
+      'Check for Updates',
       '---',
       'Quit',
     ]);
@@ -847,7 +849,7 @@ describe('Ticket 06: macOS Settings persistence, Dock/Login reconciliation & tra
     if ('click' in openItem) openItem.click();
     expect(fullWindow.isVisible()).toBe(true);
 
-    const quitItem = menu2[4]!;
+    const quitItem = menu2[5]!;
     if ('click' in quitItem) quitItem.click();
     expect(h.getQuitCount()).toBe(1);
   });

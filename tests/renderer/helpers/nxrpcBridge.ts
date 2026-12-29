@@ -117,6 +117,7 @@ export function makeAppShellState(
     showGithubButton: true,
     showInDock: false,
     launchAtLogin: false,
+    autoUpdate: true,
   };
 
   return {
@@ -172,6 +173,19 @@ export function makeAppShellState(
     zncaConsentAccepted: false,
     onboardingCompleted: true,
     discordClientId: null,
+    update: {
+      status: 'idle',
+      currentVersion: '1.3.1',
+      latestVersion: null,
+      releaseUrl: null,
+      assetName: null,
+      assetKind: null,
+      downloadProgress: null,
+      lastCheckedAtMs: null,
+      errorMessage: null,
+      dismissedVersion: null,
+      manualActionOnly: false,
+    },
     popoverVisible: false,
     fullWindowVisible: true,
     ...overrides,
@@ -193,6 +207,10 @@ export interface NxrpcBridgeHandlers {
   setGracePeriodSec?: (current: AppShellState, seconds: number) => AppShellState;
   refreshFriendList?: (current: AppShellState) => AppShellState;
   selectTargetProfile?: (current: AppShellState, nsaId: string | null) => AppShellState;
+  checkForUpdates?: (current: AppShellState) => AppShellState;
+  downloadUpdate?: (current: AppShellState) => AppShellState;
+  installUpdate?: (current: AppShellState) => AppShellState;
+  dismissUpdate?: (current: AppShellState) => AppShellState;
 }
 
 /** Installs a stateful `window.nxrpc` contextBridge test stub and returns control handles. */
@@ -300,6 +318,32 @@ export function installNxrpcBridge(
     }),
     openFullWindow: vi.fn(async () => {}),
     hidePopover: vi.fn(async () => {}),
+    checkForUpdates: vi.fn(async () => {
+      if (handlers.checkForUpdates) publish(handlers.checkForUpdates(state));
+      return state;
+    }),
+    downloadUpdate: vi.fn(async () => {
+      if (handlers.downloadUpdate) publish(handlers.downloadUpdate(state));
+      return state;
+    }),
+    installUpdate: vi.fn(async () => {
+      if (handlers.installUpdate) publish(handlers.installUpdate(state));
+      return state;
+    }),
+    dismissUpdate: vi.fn(async () => {
+      publish(
+        handlers.dismissUpdate
+          ? handlers.dismissUpdate(state)
+          : {
+              ...state,
+              update: {
+                ...state.update,
+                dismissedVersion: state.update.latestVersion,
+              },
+            },
+      );
+      return state;
+    }),
     quit: vi.fn(async () => {}),
     subscribe: vi.fn((listener) => {
       listeners.add(listener);

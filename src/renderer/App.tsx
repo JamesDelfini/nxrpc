@@ -66,6 +66,7 @@ export function App({ view }: AppProps) {
           onUpdateSettings={handleUpdateSettings}
           onPollNow={handlePollNow}
           onOpenFullWindow={() => void window.nxrpc.openFullWindow()}
+          onInstallUpdate={() => void window.nxrpc.installUpdate().then(applyResolvedState)}
           onHidePopover={() => void window.nxrpc.hidePopover()}
           onQuit={() => void window.nxrpc.quit()}
         />
@@ -104,6 +105,10 @@ export function App({ view }: AppProps) {
       onSelectTargetProfile={(nsaId) =>
         void window.nxrpc.selectTargetProfile(nsaId).then(applyResolvedState)
       }
+      onCheckForUpdates={() => void window.nxrpc.checkForUpdates().then(applyResolvedState)}
+      onDownloadUpdate={() => void window.nxrpc.downloadUpdate().then(applyResolvedState)}
+      onInstallUpdate={() => void window.nxrpc.installUpdate().then(applyResolvedState)}
+      onDismissUpdate={() => void window.nxrpc.dismissUpdate().then(applyResolvedState)}
     />
   );
 }

@@ -1,7 +1,10 @@
+import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import {
   BrowserWindow,
   Menu,
+  Notification,
   Tray,
   app,
   ipcMain,
@@ -91,6 +94,12 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
 
   return {
     platform: process.platform,
+    getArch: () => process.arch,
+    getAppVersion: () => app.getVersion(),
+    getExecutablePath: () => app.getPath('exe'),
+    getPid: () => process.pid,
+    isPackaged: () => app.isPackaged,
+    isSmokeMode: () => process.env.NXRPC_SMOKE === '1',
     getStartupArgs: () => [...process.argv],
     isDarkTheme: () =>
       resolveWindowsTaskbarDarkTheme({
@@ -327,6 +336,31 @@ export function createElectronHostAdapter(config: ElectronHostAdapterConfig): El
         throw new Error('Refusing to open non-HTTPS external URL');
       }
       await shell.openExternal(parsed.toString());
+    },
+    openPath: async (targetPath: string) => {
+      await shell.openPath(targetPath);
+    },
+    showItemInFolder: (targetPath: string) => {
+      shell.showItemInFolder(targetPath);
+    },
+    showNotification: ({ title, body, onClick }) => {
+      if (!Notification.isSupported()) {
+        return;
+      }
+      const notification = new Notification({ title, body });
+      if (onClick) {
+        notification.on('click', () => onClick());
+      }
+      notification.show();
+    },
+    spawnDetachedHelper: (command: string, args: string[]) => {
+      const child = spawn(command, args, {
+        cwd: os.tmpdir(),
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.unref();
     },
     safeStorage: {
       isAsyncEncryptionAvailable: () => safeStorage.isAsyncEncryptionAvailable(),

@@ -33,6 +33,7 @@ const ACTIVITY_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: s
 const SYSTEM_TOGGLE_ITEMS: Array<{ key: keyof ActivityToggleSettings; label: string }> = [
   { key: 'showInDock', label: 'Show in Dock' },
   { key: 'launchAtLogin', label: 'Launch at Login' },
+  { key: 'autoUpdate', label: 'Auto-Update' },
 ];
 
 interface ActivityToggleListProps {

@@ -92,8 +92,20 @@ export interface LaunchAtLoginOptions {
   args?: string[];
 }
 
+export interface HostNotificationOptions {
+  title: string;
+  body: string;
+  onClick?: () => void;
+}
+
 export interface ElectronHost {
   platform: AppPlatform;
+  getArch?: () => string;
+  getAppVersion?: () => string;
+  getExecutablePath?: () => string;
+  getPid?: () => number;
+  isPackaged?: () => boolean;
+  isSmokeMode?: () => boolean;
   getStartupArgs: () => string[];
   isDarkTheme: () => boolean;
   onThemeUpdated: (listener: () => void) => () => void;
@@ -114,6 +126,10 @@ export interface ElectronHost {
   removeIpcHandler: (channel: string) => void;
   getUserDataPath: () => string;
   openExternal: (url: string) => Promise<void>;
+  openPath?: (targetPath: string) => Promise<void>;
+  showItemInFolder?: (targetPath: string) => void;
+  showNotification?: (options: HostNotificationOptions) => void;
+  spawnDetachedHelper?: (command: string, args: string[]) => void;
   safeStorage: HostSafeStorage;
   now: () => number;
 }

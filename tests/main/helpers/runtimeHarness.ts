@@ -6,6 +6,7 @@ import type { DiscordActivityInput, DiscordTransport } from '../../../src/main/d
 import type {
   ElectronHost,
   HostImage,
+  HostNotificationOptions,
   HostTray,
   HostWindow,
   HostWindowOptions,
@@ -42,6 +43,12 @@ export interface FakeHostTray extends HostTray {
 
 export interface RuntimeHarnessOptions {
   platform?: AppPlatform;
+  arch?: string;
+  appVersion?: string;
+  executablePath?: string;
+  pid?: number;
+  isPackaged?: boolean;
+  isSmokeMode?: boolean;
   startupArgs?: string[];
   darkTheme?: boolean;
   trayBounds?: Rectangle;
@@ -87,6 +94,10 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
   const loginItemCallDetails: Array<{ enabled: boolean; args?: string[] }> = [];
   const registeredProtocols: string[] = [];
   const openedExternalUrls: string[] = [];
+  const openedPaths: string[] = [];
+  const revealedPaths: string[] = [];
+  const notifications: HostNotificationOptions[] = [];
+  const spawnedHelpers: Array<{ command: string; args: string[] }> = [];
   const encryptCalls: string[] = [];
   const decryptCalls: Buffer[] = [];
   const connectCalls: string[] = [];
@@ -168,6 +179,16 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
 
   const host: ElectronHost = {
     platform: options.platform ?? 'darwin',
+    getArch: () => options.arch ?? 'arm64',
+    getAppVersion: () => options.appVersion ?? '1.3.1',
+    getExecutablePath: () =>
+      options.executablePath ??
+      ((options.platform ?? 'darwin') === 'win32'
+        ? 'C:\\Users\\test\\AppData\\Local\\Programs\\nxrpc\\nxrpc.exe'
+        : '/Applications/nxrpc.app/Contents/MacOS/nxrpc'),
+    getPid: () => options.pid ?? 4242,
+    isPackaged: () => options.isPackaged ?? false,
+    isSmokeMode: () => options.isSmokeMode ?? false,
     getStartupArgs: () => [...(options.startupArgs ?? [])],
     isDarkTheme: () => darkTheme,
     onThemeUpdated: (listener) => {
@@ -283,6 +304,18 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
       }
       openedExternalUrls.push(url);
     },
+    openPath: async (targetPath) => {
+      openedPaths.push(targetPath);
+    },
+    showItemInFolder: (targetPath) => {
+      revealedPaths.push(targetPath);
+    },
+    showNotification: (notification) => {
+      notifications.push(notification);
+    },
+    spawnDetachedHelper: (command, args) => {
+      spawnedHelpers.push({ command, args });
+    },
     safeStorage: {
       isAsyncEncryptionAvailable: async () => encryptionAvailable,
       encryptStringAsync: async (plainText) => {
@@ -364,6 +397,10 @@ export function createRuntimeTestHarness(options: RuntimeHarnessOptions = {}) {
     loginItemCallDetails,
     registeredProtocols,
     openedExternalUrls,
+    openedPaths,
+    revealedPaths,
+    notifications,
+    spawnedHelpers,
     encryptCalls,
     decryptCalls,
     connectCalls,

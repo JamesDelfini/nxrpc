@@ -60,6 +60,34 @@ export interface ActivityToggleSettings {
   showGithubButton: boolean;
   showInDock: boolean;
   launchAtLogin: boolean;
+  autoUpdate: boolean;
+}
+
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up_to_date'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'applying'
+  | 'error';
+
+export type UpdateAssetKind = 'zip' | 'dmg' | 'inno-setup';
+
+export interface AppUpdateState {
+  status: UpdateStatus;
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseUrl: string | null;
+  assetName: string | null;
+  assetKind: UpdateAssetKind | null;
+  downloadProgress: number | null;
+  lastCheckedAtMs: number | null;
+  errorMessage: string | null;
+  dismissedVersion: string | null;
+  manualActionOnly: boolean;
 }
 
 export interface PresencePreviewBaseFields {
@@ -135,6 +163,7 @@ export interface AppShellState {
   zncaConsentAccepted: boolean;
   onboardingCompleted: boolean;
   discordClientId: string | null;
+  update: AppUpdateState;
   popoverVisible: boolean;
   fullWindowVisible: boolean;
 }

@@ -764,6 +764,74 @@ body,
   cursor: pointer;
 }
 
+.vB-update-banner {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(59, 109, 246, 0.42);
+  background: rgba(59, 109, 246, 0.14);
+  color: #c8dcff;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vB-update-banner:hover {
+  background: rgba(59, 109, 246, 0.24);
+}
+
+.fw-update-banner {
+  margin-bottom: 0;
+}
+
+.fw-update-banner-row,
+.fw-update-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fw-update-panel {
+  padding: 12px 14px;
+}
+
+.fw-update-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fw-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.fw-link-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fw-update-progress {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.fw-update-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s ease;
+}
+
 .vB-target-strip {
   display: flex;
   align-items: center;

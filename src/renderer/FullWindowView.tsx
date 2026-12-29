@@ -12,6 +12,7 @@ import {
   UnofficialDisclaimerFooter,
 } from './components/SetupGuides';
 import { ActivityToggleList } from './components/ToggleSwitch';
+import { UpdateBanner, UpdateSettingsSection } from './components/UpdateSettingsSection';
 import { WatcherOnboardingPanel } from './components/WatcherOnboardingPanel';
 import { getPreviewPresentation, getSyncedSecondsAgo } from './utils/format';
 
@@ -61,6 +62,10 @@ interface FullWindowViewProps {
   onSetGracePeriodSec: (seconds: number) => void;
   onRefreshFriends: () => void;
   onSelectTargetProfile: (nsaId: string) => void;
+  onCheckForUpdates: () => void;
+  onDownloadUpdate: () => void;
+  onInstallUpdate: () => void;
+  onDismissUpdate: () => void;
 }
 
 export function FullWindowView({
@@ -80,6 +85,10 @@ export function FullWindowView({
   onSetGracePeriodSec,
   onRefreshFriends,
   onSelectTargetProfile,
+  onCheckForUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onDismissUpdate,
 }: FullWindowViewProps) {
   const [payloadOpen, setPayloadOpen] = useState(false);
   const [nxapiGuideOpen, setNxapiGuideOpen] = useState(false);
@@ -99,6 +108,7 @@ export function FullWindowView({
     zncaConsentAccepted,
     onboardingCompleted,
     discordClientId,
+    update,
   } = shellState;
   const hasCustomDiscordClientId = Boolean(discordClientId);
   const presentation = getPreviewPresentation(preview, nowMs);
@@ -177,6 +187,13 @@ export function FullWindowView({
           />
         ) : (
           <>
+            <UpdateBanner
+              update={update}
+              autoUpdate={settings.autoUpdate}
+              onDownloadUpdate={onDownloadUpdate}
+              onInstallUpdate={onInstallUpdate}
+              onDismissUpdate={onDismissUpdate}
+            />
             <section className="fw-panel">
             <div className="fw-panel-head">
               <h2>Live Discord Preview</h2>
@@ -348,6 +365,17 @@ export function FullWindowView({
                 Sign Out
               </button>
             </div>
+          </section>
+
+          <section className="fw-panel fw-update-panel">
+            <UpdateSettingsSection
+              update={update}
+              autoUpdate={settings.autoUpdate}
+              onCheckForUpdates={onCheckForUpdates}
+              onDownloadUpdate={onDownloadUpdate}
+              onInstallUpdate={onInstallUpdate}
+              onDismissUpdate={onDismissUpdate}
+            />
           </section>
 
           <UnofficialDisclaimerFooter />

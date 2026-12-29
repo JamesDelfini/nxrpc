@@ -18,6 +18,10 @@ export const IPC_CHANNELS = {
   SELECT_TARGET_PROFILE: 'nxrpc:select-target-profile',
   OPEN_FULL_WINDOW: 'nxrpc:open-full-window',
   HIDE_POPOVER: 'nxrpc:hide-popover',
+  CHECK_FOR_UPDATES: 'nxrpc:check-for-updates',
+  DOWNLOAD_UPDATE: 'nxrpc:download-update',
+  INSTALL_UPDATE: 'nxrpc:install-update',
+  DISMISS_UPDATE: 'nxrpc:dismiss-update',
   QUIT_APP: 'nxrpc:quit-app',
   SHELL_STATE_CHANGED: 'nxrpc:shell-state-changed',
 } as const;
@@ -40,6 +44,10 @@ export interface NxrpcApi {
   selectTargetProfile: (nsaId: string | null) => Promise<AppShellState>;
   openFullWindow: () => Promise<void>;
   hidePopover: () => Promise<void>;
+  checkForUpdates: () => Promise<AppShellState>;
+  downloadUpdate: () => Promise<AppShellState>;
+  installUpdate: () => Promise<AppShellState>;
+  dismissUpdate: () => Promise<AppShellState>;
   quit: () => Promise<void>;
   subscribe: (listener: (state: AppShellState) => void) => () => void;
 }

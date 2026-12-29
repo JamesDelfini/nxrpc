@@ -12,6 +12,7 @@ interface PopoverViewProps {
   onUpdateSettings: (patch: Partial<ActivityToggleSettings>) => void;
   onPollNow: () => void;
   onOpenFullWindow: () => void;
+  onInstallUpdate: () => void;
   onHidePopover: () => void;
   onQuit: () => void;
 }
@@ -48,14 +49,19 @@ export function PopoverView({
   onUpdateSettings,
   onPollNow,
   onOpenFullWindow,
+  onInstallUpdate,
   onHidePopover,
   onQuit,
 }: PopoverViewProps) {
-  const { platform, preview, settings, auth, target } = shellState;
+  const { platform, preview, settings, auth, target, update } = shellState;
   const presentation = getPreviewPresentation(preview, nowMs);
   const syncedAgo = getSyncedSecondsAgo(preview, nowMs);
   const authBannerText = getPopoverBannerText(shellState);
   const openWindowShortcut = platform === 'darwin' ? '⌘O' : 'Ctrl+O';
+  const showUpdateBanner =
+    (update.status === 'ready' || update.status === 'available') &&
+    Boolean(update.latestVersion) &&
+    update.dismissedVersion !== update.latestVersion;
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -123,6 +129,25 @@ export function PopoverView({
       {authBannerText ? (
         <button type="button" className="vB-auth-banner" onClick={onOpenFullWindow}>
           {authBannerText}
+        </button>
+      ) : null}
+
+      {showUpdateBanner ? (
+        <button
+          type="button"
+          className="vB-update-banner"
+          data-testid="popover-update-banner"
+          onClick={
+            update.status === 'ready' && !update.manualActionOnly
+              ? onInstallUpdate
+              : onOpenFullWindow
+          }
+        >
+          {update.status === 'ready'
+            ? update.manualActionOnly
+              ? `v${update.latestVersion} ready · Open installer`
+              : `v${update.latestVersion} ready · Restart & Update`
+            : `Update v${update.latestVersion} available`}
         </button>
       ) : null}
 
