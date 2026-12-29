@@ -20,7 +20,7 @@ Getting started takes **about 3 minutes** — no terminal commands, no config fi
 Grab the latest prebuilt release from [**GitHub Releases**](https://github.com/JamesDelfini/nxrpc/releases/latest) (each release includes a unified `SHA256SUMS.txt`).
 
 #### macOS (Apple Silicon)
-1. Download the **`.dmg` installer** (or `.zip` archive).
+1. Download **`nxrpc-<version>-macos-arm64.dmg`** (or **`nxrpc-<version>-macos-arm64.zip`**).
 2. Open the `.dmg` and drag **`nxrpc.app`** into your **Applications** folder.
 3. Launch **`nxrpc`** from Applications.
 
@@ -31,8 +31,8 @@ Grab the latest prebuilt release from [**GitHub Releases**](https://github.com/J
 > 3. Confirm with **Open Anyway** (or right-click `nxrpc.app` → **Open**). You only need to do this once.
 
 #### Windows 11 (`x64` & `arm64`)
-- **Recommended — Inno Setup Installer (`nxrpc-<version>-<arch>-setup.exe`):** Double-click to install per-user under `%LocalAppData%\Programs\nxrpc` with **no Administrator UAC prompt**, optional **Start Menu** and **Desktop** shortcuts, automatic `npf71b963c1b7b6d119://` sign-in callback registration, and clean uninstall.
-- **Portable Archive (`nxrpc-win32-<arch>-<version>.zip`):** Zero-install option — extract anywhere and run `nxrpc.exe`.
+- **Recommended — Inno Setup Installer (`nxrpc-<version>-windows-<arch>-setup.exe`):** Double-click to install per-user under `%LocalAppData%\Programs\nxrpc` with **no Administrator UAC prompt**, optional **Start Menu** and **Desktop** shortcuts, automatic `npf71b963c1b7b6d119://` sign-in callback registration, and clean uninstall.
+- **Portable Archive (`nxrpc-<version>-windows-<arch>-portable.zip`):** Zero-install option — extract anywhere and run `nxrpc.exe`.
 
 > **First-launch Windows SmartScreen note ("Run anyway"):**
 > Unsigned Windows builds may trigger Windows Defender SmartScreen (*"Windows protected your PC"*). Click **More info → Run anyway** to continue. You only need to do this once.
@@ -82,6 +82,7 @@ On first launch, `nxrpc` opens a built-in **3-step Guided Setup** with clickable
 - **Out-of-the-Box Discord Rich Presence (with Optional Custom App Name):** Connects immediately using the built-in public **`nxrpc`** Discord Application ID, with an optional **Custom Discord Client ID** field if you want Discord to show **`Nintendo Switch`** or **`Nintendo Switch 2`**.
 - **Single-Player & Online Titles:** Detects both local single-player games (`ONLINE` + active game) and online multiplayer sessions (`PLAYING`), displaying the game cover art, title, optional `sysDescription`, local elapsed timer, and an optional `"Get nxrpc"` GitHub button.
 - **Play Session & Configurable Grace Period:** Tracks continuous elapsed play time locally and holds your `Play Session` across brief Wi-Fi drops or short console sleep breaks (default `180s`, configurable in Settings).
+- **Automatic Updates (Default ON):** Checks GitHub Releases on launch and every 6 hours, verifies downloads against `SHA256SUMS.txt`, prompts to **Restart & Update** (or applies on next quit), and can be toggled off anytime in **Activity & System Settings** (still notifies without auto-downloading). On macOS, updating an unsigned/ad-hoc build may trigger a one-time Keychain re-prompt after replacement.
 - **Privacy & Security First:**
   - Never signs in with your main Nintendo Account (observes a friend `Target Profile` via a free secondary `Watcher Account`).
   - Encrypts Nintendo `session_token` and Coral credentials exclusively with OS-backed credential encryption (**macOS Keychain** on macOS, **Windows DPAPI** on Windows via Electron's async `safeStorage` API — zero plaintext fallback).

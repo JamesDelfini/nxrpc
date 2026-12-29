@@ -46,7 +46,7 @@ npm run smoke
 
 ## Building Distributables
 
-Output artifacts are written to `out/make/` (`.dmg` + `.zip` on macOS; Inno Setup `-setup.exe` + portable `.zip` on Windows):
+Output artifacts are written to `out/make/` (`nxrpc-<version>-macos-<arch>.dmg` + `nxrpc-<version>-macos-<arch>.zip` on macOS; `nxrpc-<version>-windows-<arch>-setup.exe` + `nxrpc-<version>-windows-<arch>-portable.zip` on Windows):
 
 ```bash
 npm run make
