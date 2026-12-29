@@ -442,6 +442,17 @@ describe('SettingsStore & UpdateController integration', () => {
   });
 
   it('wires autoUpdate=false behavior, 15s/6h timers, dismiss, and tray menu switching inside createAppRuntime', async () => {
+    const realSetTimeout = globalThis.setTimeout;
+    const realNow = Date.now;
+    const waitForRealCondition = async (predicate: () => boolean, timeoutMs = 2000) => {
+      const deadline = realNow() + timeoutMs;
+      while (!predicate() && realNow() < deadline) {
+        await new Promise<void>((resolve) => {
+          realSetTimeout(resolve, 10);
+        });
+      }
+    };
+
     vi.useFakeTimers();
     const dataDir = makeTempDir('nxrpc-updater-runtime-');
     const fakeAppsDir = makeTempDir('nxrpc-fake-apps-');
@@ -497,9 +508,7 @@ describe('SettingsStore & UpdateController integration', () => {
     expect(runtime.getState().settings.autoUpdate).toBe(false);
 
     await vi.advanceTimersByTimeAsync(INITIAL_UPDATE_CHECK_DELAY_MS);
-    for (let i = 0; i < 20 && runtime.getState().update.status === 'idle'; i += 1) {
-      await vi.advanceTimersByTimeAsync(5);
-    }
+    await waitForRealCondition(() => runtime.getState().update.status === 'available');
     expect(latestCalls).toBe(1);
     expect(downloadCalls).toBe(0);
     expect(runtime.getState().update.status).toBe('available');
@@ -517,9 +526,7 @@ describe('SettingsStore & UpdateController integration', () => {
     expect(labels).toContain('Restart & Update (v1.4.0)');
 
     await vi.advanceTimersByTimeAsync(UPDATE_CHECK_INTERVAL_MS);
-    for (let i = 0; i < 20 && latestCalls < 2; i += 1) {
-      await vi.advanceTimersByTimeAsync(5);
-    }
+    await waitForRealCondition(() => latestCalls >= 2);
     expect(latestCalls).toBe(2);
 
     runtime.quit();
