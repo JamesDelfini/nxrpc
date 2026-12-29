@@ -9,6 +9,8 @@ const ROOT_DIR = path.resolve(__dirname, '../..');
 import {
   assertRequiredPlatforms,
   discoverReleaseArtifacts,
+  getExpectedArtifactFilenames,
+  verifyPackagingSummary,
   verifyWindowsPackagedBundles,
   writeReleaseSummary,
 } from '../../scripts/release-lib.mjs';
@@ -51,27 +53,27 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     const summaryOutDir = path.join(root, 'summary');
 
     const macDmg = writeSampleFile(
-      path.join(artifactsRoot, 'release-macos-arm64', 'dmg', 'arm64', 'nxrpc-1.0.0-arm64.dmg'),
+      path.join(artifactsRoot, 'release-macos-arm64', 'dmg', 'arm64', 'nxrpc-1.0.0-macos-arm64.dmg'),
       'fake-mac-dmg-binary',
     );
     const macZip = writeSampleFile(
-      path.join(artifactsRoot, 'release-macos-arm64', 'zip', 'darwin', 'arm64', 'nxrpc-darwin-arm64-1.0.0.zip'),
+      path.join(artifactsRoot, 'release-macos-arm64', 'zip', 'darwin', 'arm64', 'nxrpc-1.0.0-macos-arm64.zip'),
       'fake-mac-zip-binary',
     );
     const winX64Setup = writeSampleFile(
-      path.join(artifactsRoot, 'release-windows-x64', 'inno-setup', 'x64', 'nxrpc-1.0.0-x64-setup.exe'),
+      path.join(artifactsRoot, 'release-windows-x64', 'inno-setup', 'x64', 'nxrpc-1.0.0-windows-x64-setup.exe'),
       'fake-win-x64-setup-binary',
     );
     const winX64Zip = writeSampleFile(
-      path.join(artifactsRoot, 'release-windows-x64', 'zip', 'win32', 'x64', 'nxrpc-win32-x64-1.0.0.zip'),
+      path.join(artifactsRoot, 'release-windows-x64', 'zip', 'win32', 'x64', 'nxrpc-1.0.0-windows-x64-portable.zip'),
       'fake-win-x64-zip-binary',
     );
     const winArm64Setup = writeSampleFile(
-      path.join(artifactsRoot, 'release-windows-arm64', 'inno-setup', 'arm64', 'nxrpc-1.0.0-arm64-setup.exe'),
+      path.join(artifactsRoot, 'release-windows-arm64', 'inno-setup', 'arm64', 'nxrpc-1.0.0-windows-arm64-setup.exe'),
       'fake-win-arm64-setup-binary',
     );
     const winArm64Zip = writeSampleFile(
-      path.join(artifactsRoot, 'release-windows-arm64', 'zip', 'win32', 'arm64', 'nxrpc-win32-arm64-1.0.0.zip'),
+      path.join(artifactsRoot, 'release-windows-arm64', 'zip', 'win32', 'arm64', 'nxrpc-1.0.0-windows-arm64-portable.zip'),
       'fake-win-arm64-zip-binary',
     );
     // Unrelated file should be ignored
@@ -79,12 +81,12 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
 
     const artifacts = discoverReleaseArtifacts(artifactsRoot);
     expect(artifacts.map((a) => ({ filename: a.filename, platform: a.platform }))).toEqual([
-      { filename: 'nxrpc-1.0.0-arm64.dmg', platform: 'macos' },
-      { filename: 'nxrpc-darwin-arm64-1.0.0.zip', platform: 'macos' },
-      { filename: 'nxrpc-1.0.0-arm64-setup.exe', platform: 'windows' },
-      { filename: 'nxrpc-1.0.0-x64-setup.exe', platform: 'windows' },
-      { filename: 'nxrpc-win32-arm64-1.0.0.zip', platform: 'windows' },
-      { filename: 'nxrpc-win32-x64-1.0.0.zip', platform: 'windows' },
+      { filename: 'nxrpc-1.0.0-macos-arm64.dmg', platform: 'macos' },
+      { filename: 'nxrpc-1.0.0-macos-arm64.zip', platform: 'macos' },
+      { filename: 'nxrpc-1.0.0-windows-arm64-portable.zip', platform: 'windows' },
+      { filename: 'nxrpc-1.0.0-windows-arm64-setup.exe', platform: 'windows' },
+      { filename: 'nxrpc-1.0.0-windows-x64-portable.zip', platform: 'windows' },
+      { filename: 'nxrpc-1.0.0-windows-x64-setup.exe', platform: 'windows' },
     ]);
 
     const { checksumsPath, releaseNotesPath } = writeReleaseSummary({
@@ -96,12 +98,12 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     const checksums = fs.readFileSync(checksumsPath, 'utf8');
     expect(checksums).toBe(
       [
-        `${macDmg.sha256}  nxrpc-1.0.0-arm64.dmg`,
-        `${macZip.sha256}  nxrpc-darwin-arm64-1.0.0.zip`,
-        `${winArm64Setup.sha256}  nxrpc-1.0.0-arm64-setup.exe`,
-        `${winX64Setup.sha256}  nxrpc-1.0.0-x64-setup.exe`,
-        `${winArm64Zip.sha256}  nxrpc-win32-arm64-1.0.0.zip`,
-        `${winX64Zip.sha256}  nxrpc-win32-x64-1.0.0.zip`,
+        `${macDmg.sha256}  nxrpc-1.0.0-macos-arm64.dmg`,
+        `${macZip.sha256}  nxrpc-1.0.0-macos-arm64.zip`,
+        `${winArm64Zip.sha256}  nxrpc-1.0.0-windows-arm64-portable.zip`,
+        `${winArm64Setup.sha256}  nxrpc-1.0.0-windows-arm64-setup.exe`,
+        `${winX64Zip.sha256}  nxrpc-1.0.0-windows-x64-portable.zip`,
+        `${winX64Setup.sha256}  nxrpc-1.0.0-windows-x64-setup.exe`,
         '',
       ].join('\n'),
     );
@@ -109,13 +111,13 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     const notes = fs.readFileSync(releaseNotesPath, 'utf8');
     expect(notes).toContain('# nxrpc v1.0.0');
     expect(notes).toContain('## macOS Downloads');
-    expect(notes).toContain('nxrpc-1.0.0-arm64.dmg');
-    expect(notes).toContain('nxrpc-darwin-arm64-1.0.0.zip');
+    expect(notes).toContain('nxrpc-1.0.0-macos-arm64.dmg');
+    expect(notes).toContain('nxrpc-1.0.0-macos-arm64.zip');
     expect(notes).toContain('## Windows 11 Downloads');
-    expect(notes).toContain('nxrpc-1.0.0-x64-setup.exe');
-    expect(notes).toContain('nxrpc-1.0.0-arm64-setup.exe');
-    expect(notes).toContain('nxrpc-win32-x64-1.0.0.zip');
-    expect(notes).toContain('nxrpc-win32-arm64-1.0.0.zip');
+    expect(notes).toContain('nxrpc-1.0.0-windows-x64-setup.exe');
+    expect(notes).toContain('nxrpc-1.0.0-windows-arm64-setup.exe');
+    expect(notes).toContain('nxrpc-1.0.0-windows-x64-portable.zip');
+    expect(notes).toContain('nxrpc-1.0.0-windows-arm64-portable.zip');
     expect(notes).toContain('Gatekeeper');
     expect(notes).toContain('Open Anyway');
     expect(notes).toContain('SmartScreen');
@@ -149,13 +151,13 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
 
     // Duplicate artifact filenames fail clearly
     const dupRoot = path.join(root, 'dup');
-    writeSampleFile(path.join(dupRoot, 'a', 'nxrpc-1.0.0-x64-setup.exe'), 'one');
-    writeSampleFile(path.join(dupRoot, 'b', 'nxrpc-1.0.0-x64-setup.exe'), 'two');
+    writeSampleFile(path.join(dupRoot, 'a', 'nxrpc-1.0.0-windows-x64-setup.exe'), 'one');
+    writeSampleFile(path.join(dupRoot, 'b', 'nxrpc-1.0.0-windows-x64-setup.exe'), 'two');
     expect(() => discoverReleaseArtifacts(dupRoot)).toThrow(/Duplicate release artifact/);
 
     // Required platforms guard catches missing macOS or Windows artifacts
     const winOnlyRoot = path.join(root, 'win-only');
-    writeSampleFile(path.join(winOnlyRoot, 'nxrpc-1.0.0-x64-setup.exe'), 'setup');
+    writeSampleFile(path.join(winOnlyRoot, 'nxrpc-1.0.0-windows-x64-setup.exe'), 'setup');
     const winOnly = discoverReleaseArtifacts(winOnlyRoot);
     expect(() => assertRequiredPlatforms(winOnly, ['macos', 'windows'])).toThrow(/macos/);
     expect(() => assertRequiredPlatforms(winOnly, ['windows'])).not.toThrow();
@@ -201,12 +203,18 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       initialPreviewMode: 'idle',
       initialGameName: null,
       initialGracePeriodSec: 180,
+      initialAutoUpdate: true,
+      initialUpdateStatus: 'idle',
       updatedPublishRpc: false,
       updatedShowInDock: true,
+      updatedAutoUpdate: false,
       updatedPreviewMode: 'paused',
       gracePeriodAfterUpdate: 120,
       restoredShowInDock: false,
-      launchChecked: 'false',
+      restoredAutoUpdate: true,
+      hasShowInDockSwitch: false,
+      hasLaunchAtLoginSwitch: false,
+      hasAutoUpdateSwitch: false,
       hasExpectedText: true,
       leaksPlaytime: false,
     };
@@ -217,9 +225,9 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       gracePeriodSec: 180,
       hasDockSwitchInPopover: false,
       hasLaunchSwitchInPopover: false,
+      hasAutoUpdateSwitchInPopover: false,
     };
 
-    // Valid macOS smoke report passes (unauthenticated smoke boot opens Full Window automatically)
     expect(() =>
       validateSmokeReadyReport(
         {
@@ -247,9 +255,7 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
           fullWindowCheck: {
             ...baseFullWindowCheck,
             initialPlatform: 'darwin',
-            hasShowInDockSwitch: true,
-            hasShowInDockText: true,
-            dockCheckedAfterToggle: 'true',
+            renderedPlatform: 'darwin',
           },
           popoverCheck: basePopoverCheck,
         },
@@ -257,7 +263,6 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       ),
     ).not.toThrow();
 
-    // Valid Windows smoke report passes (full window visible on boot, non-template tray, Show in Dock hidden)
     const validWinReport = {
       phase: 'ready',
       platform: 'win32',
@@ -284,9 +289,7 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       fullWindowCheck: {
         ...baseFullWindowCheck,
         initialPlatform: 'win32',
-        hasShowInDockSwitch: false,
-        hasShowInDockText: false,
-        dockCheckedAfterToggle: null,
+        renderedPlatform: 'win32',
       },
       popoverCheck: basePopoverCheck,
     };
@@ -295,7 +298,6 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       validateSmokeReadyReport(validWinReport, { platform: 'win32', smokeTempDir }),
     ).not.toThrow();
 
-    // Rejects template tray on Windows
     expect(() =>
       validateSmokeReadyReport(
         {
@@ -306,7 +308,6 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
       ),
     ).toThrow(/non-template/i);
 
-    // Rejects Show in Dock leaking into Windows Full Window
     expect(() =>
       validateSmokeReadyReport(
         {
@@ -316,6 +317,16 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
         { platform: 'win32', smokeTempDir },
       ),
     ).toThrow(/Show in Dock/);
+
+    expect(() =>
+      validateSmokeReadyReport(
+        {
+          ...validWinReport,
+          fullWindowCheck: { ...validWinReport.fullWindowCheck, hasAutoUpdateSwitch: true },
+        },
+        { platform: 'win32', smokeTempDir },
+      ),
+    ).toThrow(/Auto-Update/);
   });
 
   it('aggregates multi-OS release artifacts via scripts/release.mjs --aggregate-dir CLI', () => {
@@ -323,12 +334,12 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     const artifactsDir = path.join(root, 'artifacts');
     const summaryDir = path.join(root, 'summary');
 
-    writeSampleFile(path.join(artifactsDir, 'mac', 'nxrpc-1.0.0-arm64.dmg'), 'dmg-bytes');
-    writeSampleFile(path.join(artifactsDir, 'mac', 'nxrpc-darwin-arm64-1.0.0.zip'), 'mac-zip-bytes');
-    writeSampleFile(path.join(artifactsDir, 'win-x64', 'nxrpc-1.0.0-x64-setup.exe'), 'x64-exe-bytes');
-    writeSampleFile(path.join(artifactsDir, 'win-x64', 'nxrpc-win32-x64-1.0.0.zip'), 'x64-zip-bytes');
-    writeSampleFile(path.join(artifactsDir, 'win-arm64', 'nxrpc-1.0.0-arm64-setup.exe'), 'arm64-exe-bytes');
-    writeSampleFile(path.join(artifactsDir, 'win-arm64', 'nxrpc-win32-arm64-1.0.0.zip'), 'arm64-zip-bytes');
+    writeSampleFile(path.join(artifactsDir, 'mac', 'nxrpc-1.0.0-macos-arm64.dmg'), 'dmg-bytes');
+    writeSampleFile(path.join(artifactsDir, 'mac', 'nxrpc-1.0.0-macos-arm64.zip'), 'mac-zip-bytes');
+    writeSampleFile(path.join(artifactsDir, 'win-x64', 'nxrpc-1.0.0-windows-x64-setup.exe'), 'x64-exe-bytes');
+    writeSampleFile(path.join(artifactsDir, 'win-x64', 'nxrpc-1.0.0-windows-x64-portable.zip'), 'x64-zip-bytes');
+    writeSampleFile(path.join(artifactsDir, 'win-arm64', 'nxrpc-1.0.0-windows-arm64-setup.exe'), 'arm64-exe-bytes');
+    writeSampleFile(path.join(artifactsDir, 'win-arm64', 'nxrpc-1.0.0-windows-arm64-portable.zip'), 'arm64-zip-bytes');
 
     execFileSync(
       process.execPath,
@@ -347,9 +358,9 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     const checksums = fs.readFileSync(path.join(summaryDir, 'SHA256SUMS.txt'), 'utf8');
     const notes = fs.readFileSync(path.join(summaryDir, 'RELEASE_NOTES.md'), 'utf8');
     expect(checksums.trim().split('\n')).toHaveLength(6);
-    expect(checksums).toContain('nxrpc-1.0.0-arm64.dmg');
-    expect(checksums).toContain('nxrpc-1.0.0-x64-setup.exe');
-    expect(checksums).toContain('nxrpc-1.0.0-arm64-setup.exe');
+    expect(checksums).toContain('nxrpc-1.0.0-macos-arm64.dmg');
+    expect(checksums).toContain('nxrpc-1.0.0-windows-x64-setup.exe');
+    expect(checksums).toContain('nxrpc-1.0.0-windows-arm64-setup.exe');
     expect(notes).toContain('## macOS Downloads');
     expect(notes).toContain('## Windows 11 Downloads');
     expect(notes).toContain('Gatekeeper');
@@ -407,5 +418,61 @@ describe('Ticket 05: Cross-platform release packaging, smoke harness, and CI wor
     expect(constantsSrc).toContain(`nxrpc/${pkg.version}`);
     expect(pkg.description).toMatch(/macOS/i);
     expect(pkg.description).toMatch(/Windows/i);
+  });
+
+  it('verifies expected macOS and Windows artifact filenames against SHA256SUMS.txt and RELEASE_NOTES.md', () => {
+    expect(
+      getExpectedArtifactFilenames({ version: '1.3.1', platform: 'darwin', arches: ['arm64'] }),
+    ).toEqual(['nxrpc-1.3.1-macos-arm64.dmg', 'nxrpc-1.3.1-macos-arm64.zip']);
+    expect(
+      getExpectedArtifactFilenames({ version: '1.3.1', platform: 'win32', arches: ['x64', 'arm64'] }),
+    ).toEqual([
+      'nxrpc-1.3.1-windows-x64-setup.exe',
+      'nxrpc-1.3.1-windows-x64-portable.zip',
+      'nxrpc-1.3.1-windows-arm64-setup.exe',
+      'nxrpc-1.3.1-windows-arm64-portable.zip',
+    ]);
+
+    const root = makeTempDir('nxrpc-verify-pkg-test-');
+    const makeDir = path.join(root, 'make');
+    writeSampleFile(path.join(makeDir, 'dmg', 'arm64', 'nxrpc-1.3.1-macos-arm64.dmg'), 'dmg');
+    writeSampleFile(path.join(makeDir, 'zip', 'darwin', 'arm64', 'nxrpc-1.3.1-macos-arm64.zip'), 'zip');
+
+    const artifacts = discoverReleaseArtifacts(makeDir);
+    const expectedFilenames = getExpectedArtifactFilenames({
+      version: '1.3.1',
+      platform: 'darwin',
+      arches: ['arm64'],
+    });
+    const summary = writeReleaseSummary({ tag: 'v1.3.1', artifacts, outDir: makeDir });
+    const checksumsContent = fs.readFileSync(summary.checksumsPath, 'utf8');
+    const releaseNotesContent = fs.readFileSync(summary.releaseNotesPath, 'utf8');
+
+    expect(() =>
+      verifyPackagingSummary({
+        expectedFilenames,
+        artifacts,
+        checksumsContent,
+        releaseNotesContent,
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      verifyPackagingSummary({
+        expectedFilenames: [...expectedFilenames, 'nxrpc-1.3.1-macos-x64.dmg'],
+        artifacts,
+        checksumsContent,
+        releaseNotesContent,
+      }),
+    ).toThrow(/nxrpc-1\.3\.1-macos-x64\.dmg/);
+
+    expect(() =>
+      verifyPackagingSummary({
+        expectedFilenames,
+        artifacts,
+        checksumsContent: checksumsContent.replace(/[0-9a-f]{64}/, '0'.repeat(64)),
+        releaseNotesContent,
+      }),
+    ).toThrow(/SHA256SUMS\.txt/);
   });
 });

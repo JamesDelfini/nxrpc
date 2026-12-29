@@ -126,28 +126,25 @@ export function validateSmokeReadyReport(readyReport, { platform, smokeTempDir }
   assert.equal(fw.hasBridge, true, 'Full Window must expose window.nxrpc contextBridge API');
   assert.equal(fw.hasPreviewStubBridge, false, 'Full Window must not expose Preview Mode Stub bridge');
   assert.equal(fw.initialPlatform, platform, `Full Window shell state must report platform "${platform}"`);
+  assert.equal(fw.renderedPlatform, platform, `Full Window DOM must render data-platform="${platform}"`);
   assert.equal(fw.initialAuthStatus, 'unauthenticated');
   assert.equal(fw.initialPreviewMode, 'idle');
   assert.equal(fw.initialGameName, null);
   assert.equal(fw.initialGracePeriodSec, 180);
+  assert.equal(fw.initialAutoUpdate, true);
+  assert.equal(fw.initialUpdateStatus, 'idle');
   assert.equal(fw.updatedPublishRpc, false);
   assert.equal(fw.updatedShowInDock, true);
+  assert.equal(fw.updatedAutoUpdate, false);
   assert.equal(fw.updatedPreviewMode, 'paused');
   assert.equal(fw.gracePeriodAfterUpdate, 120);
   assert.equal(fw.restoredShowInDock, false);
-  assert.equal(fw.launchChecked, 'false');
-  assert.equal(fw.hasExpectedText, true, 'Full Window UI must render settings controls');
+  assert.equal(fw.restoredAutoUpdate, true);
+  assert.equal(fw.hasShowInDockSwitch, false, 'Unauthenticated Guided Setup must hide Show in Dock toggle');
+  assert.equal(fw.hasLaunchAtLoginSwitch, false, 'Unauthenticated Guided Setup must hide Launch at Login toggle');
+  assert.equal(fw.hasAutoUpdateSwitch, false, 'Unauthenticated Guided Setup must hide Auto-Update toggle');
+  assert.equal(fw.hasExpectedText, true, 'Full Window UI must render Guided Setup on unauthenticated boot');
   assert.equal(fw.leaksPlaytime, false, 'Full Window must never expose playtime fields');
-
-  if (platform === 'darwin') {
-    assert.equal(fw.hasShowInDockSwitch, true, 'Full Window must show Show in Dock toggle on macOS');
-    assert.equal(fw.hasShowInDockText, true, 'Full Window must render Show in Dock copy on macOS');
-    assert.equal(fw.dockCheckedAfterToggle, 'true');
-  } else if (platform === 'win32') {
-    assert.equal(fw.hasShowInDockSwitch, false, 'Full Window must hide Show in Dock toggle on Windows');
-    assert.equal(fw.hasShowInDockText, false, 'Full Window must omit Show in Dock copy on Windows');
-    assert.equal(fw.dockCheckedAfterToggle, null);
-  }
 
   // Verify Popover renderer
   const pv = readyReport.popoverCheck;
@@ -157,4 +154,5 @@ export function validateSmokeReadyReport(readyReport, { platform, smokeTempDir }
   assert.equal(pv.gracePeriodSec, 180, 'Popover must receive updated shell state over real IPC');
   assert.equal(pv.hasDockSwitchInPopover, false, 'Popover must not display Show in Dock switch');
   assert.equal(pv.hasLaunchSwitchInPopover, false, 'Popover must not display Launch at Login switch');
+  assert.equal(pv.hasAutoUpdateSwitchInPopover, false, 'Popover must not display Auto-Update switch');
 }

@@ -86,36 +86,54 @@ export async function startSmokeVerificationHarness(options: {
       const hasBridge = typeof window.nxrpc === 'object' && typeof window.nxrpc.getShellState === 'function';
       const hasPreviewStubBridge = typeof window.nxrpc?.setPreviewStubMode !== 'undefined';
       const initial = await window.nxrpc.getShellState();
-      const updated = await window.nxrpc.updateSettings({ publishRpc: false, showInDock: true, launchAtLogin: false });
+      const updated = await window.nxrpc.updateSettings({
+        publishRpc: false,
+        showInDock: true,
+        launchAtLogin: false,
+        autoUpdate: false,
+      });
       const graceUpdated = await window.nxrpc.setGracePeriodSec(120);
       await new Promise((resolve) => setTimeout(resolve, 40));
-      const dockSwitch = document.querySelector('[aria-label="Show in Dock"]');
-      const dockCheckedAfterToggle = dockSwitch?.getAttribute('aria-checked') ?? null;
-      const launchChecked = document.querySelector('[aria-label="Launch at Login"]')?.getAttribute('aria-checked') ?? null;
-      const restored = await window.nxrpc.updateSettings({ publishRpc: true, showInDock: false });
+      const shellEl = document.querySelector('.fw-shell');
+      const renderedPlatform = shellEl?.getAttribute('data-platform') ?? null;
+      const hasShowInDockSwitch = Boolean(document.querySelector('[aria-label="Show in Dock"]'));
+      const hasLaunchAtLoginSwitch = Boolean(document.querySelector('[aria-label="Launch at Login"]'));
+      const hasAutoUpdateSwitch = Boolean(document.querySelector('[aria-label="Auto-Update"]'));
+      const restored = await window.nxrpc.updateSettings({
+        publishRpc: true,
+        showInDock: false,
+        autoUpdate: true,
+      });
       await window.nxrpc.setGracePeriodSec(180);
       const bodyText = document.body.innerText;
+      const hasExpectedText = bodyText.includes('nxrpc') && bodyText.includes('Guided Setup');
+      const leaksPlaytime =
+        bodyText.includes('totalPlayTime') || bodyText.includes('firstPlayedAt');
       return {
         hasProcess,
         hasRequire,
         hasBridge,
         hasPreviewStubBridge,
         initialPlatform: initial.platform,
+        renderedPlatform,
         initialAuthStatus: initial.auth.status,
         initialPreviewMode: initial.preview.mode,
         initialGameName: initial.preview.gameName,
         initialGracePeriodSec: initial.gracePeriodSec,
+        initialAutoUpdate: initial.settings.autoUpdate,
+        initialUpdateStatus: initial.update.status,
         updatedPublishRpc: updated.settings.publishRpc,
         updatedShowInDock: updated.settings.showInDock,
+        updatedAutoUpdate: updated.settings.autoUpdate,
         updatedPreviewMode: updated.preview.mode,
         gracePeriodAfterUpdate: graceUpdated.gracePeriodSec,
         restoredShowInDock: restored.settings.showInDock,
-        hasShowInDockSwitch: Boolean(dockSwitch),
-        hasShowInDockText: bodyText.includes('Show in Dock'),
-        dockCheckedAfterToggle,
-        launchChecked,
-        hasExpectedText: bodyText.includes('nxrpc') && bodyText.includes('Launch at Login'),
-        leaksPlaytime: bodyText.includes('totalPlayTime') || bodyText.includes('firstPlayedAt'),
+        restoredAutoUpdate: restored.settings.autoUpdate,
+        hasShowInDockSwitch,
+        hasLaunchAtLoginSwitch,
+        hasAutoUpdateSwitch,
+        hasExpectedText,
+        leaksPlaytime,
       };
     })();
   `)) as Record<string, unknown>;
@@ -134,6 +152,7 @@ export async function startSmokeVerificationHarness(options: {
         gracePeriodSec: shell.gracePeriodSec,
         hasDockSwitchInPopover: Boolean(document.querySelector('[aria-label="Show in Dock"]')),
         hasLaunchSwitchInPopover: Boolean(document.querySelector('[aria-label="Launch at Login"]')),
+        hasAutoUpdateSwitchInPopover: Boolean(document.querySelector('[aria-label="Auto-Update"]')),
       };
     })();
   `)) as Record<string, unknown>;
